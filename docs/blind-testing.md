@@ -18,7 +18,7 @@ Unit tests show the code does what it was written to do. Blind tests show whethe
 | 2 | Blitz, same freeze | log only | 7, then about 8.5 | no link from log-only symptoms to the deadlock → audio-loop label; RAM read from raw `PERF:` lines → `perf` and `ram-high` |
 | 3 | Blitz, long-session hang | log only | 6.5, then 9 | `xrefs` missed `.bss` globals and reads after `mflr`; no label for a GPU drain without a device loss; patches unexplained → all three fixed; what the game was doing → `files` |
 | 4 | Split/Second, RPCS3 issue 19793 | log only | 9, 9, 9 | RPCS3's warnings, freeze notice and map/unmap addresses → `mem`, `frozen`, `warn`; game, settings and crash state → header and `context`; line numbers → `[line N]` on every event |
-| 5 | Saints Row 2, RPCS3 issue 19586 | log only | 8.5, then 8 | false zero frames, syscall mix at the hang, the game's console, pinned cores → unknown frames, `usage`, `tty`, per-core `perf`; then the open gaps in the [roadmap](roadmap.md) |
+| 5 | Saints Row 2, RPCS3 issue 19586 | log only | 8.5, then 8 | false zero frames, syscall mix at the hang, the game's console, pinned cores → unknown frames, `usage`, `tty`, per-core `perf`; per-thread lines, full call lists, audio settings, not calling it a known bug → `threads`, full `usage` lists, audio and microphone settings, `known_issues` |
 
 Ten runs over five cases. Case 4's reruns kept the same score but moved every fact from raw reads to the tools. Case 5's rerun scored half a point lower: it used the new events, but kept the headset loop as a possible contributor and, like the first run, did not call it an RPCS3 bug for that game.
 

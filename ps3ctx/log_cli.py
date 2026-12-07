@@ -7,13 +7,14 @@ import ipaddress
 import json
 from pathlib import Path
 import re
+from urllib.parse import quote_plus
 import sqlite3
 import sys
 
 from .index import cache_dir, connect
 from .logs import log_index, open_log, seconds
 
-COMMANDS = ('log', 'timeline', 'quiet', 'loops', 'net', 'rate', 'perf', 'files', 'mem')
+COMMANDS = ('log', 'timeline', 'quiet', 'loops', 'net', 'rate', 'perf', 'files', 'mem', 'threads')
 TYPES = {
     'quiet': ('quiet', 'usage'),
     'loops': ('loop',),
@@ -122,6 +123,147 @@ def annotate(image, row):
         ).fetchone()
         if imp:
             row['after'] = imp[0]
+
+
+POOL = re.compile(r'^(.*\.W?)\d+$')  # worker pools such as SPUW.3 and RSX.W12
+END_MARGIN = 12  # seconds: the syscall stats and the performance sensor log about every 10 s
+
+
+def threads_view(db, args, mask, base):
+    """Each thread's first and last line, newest last line first, and which threads still log in a window."""
+    conditions, params = [], []
+    for clause, value in (('gtime>=?', args.start), ('gtime<=?', args.stop)):
+        if value is not None:
+            conditions.append(clause)
+            params.append(value)
+    sql = """SELECT kind,tid,thread,count(*) AS lines,min(gtime) AS first,max(gtime) AS last,
+             min(line) AS first_line,max(line) AS last_line FROM raw {} GROUP BY kind,tid,thread"""
+
+    def grouped(where, values):
+        groups = {}
+        for r in db.execute(sql.format(where), values):
+            r = dict(r)
+            if args.thread and args.thread.lower() not in (r['thread'] or '').lower():
+                continue
+            name = r['thread'] or r['kind'] or '?'
+            pool = None if args.full else POOL.match(name)
+            # Without --full, a worker pool and threads that share a name (one per task) are one row.
+            # Pool workers log under their own names (SPUW.2), so the pool is the kind too.
+            kind = pool[1] + '*' if pool else r['kind']
+            key = (kind, pool[1] + '*' if pool else name) if not args.full else (kind, r['tid'], name)
+            g = groups.get(key)
+            if g is None:
+                groups[key] = dict(
+                    type='thread',
+                    thread=key[1] if not args.full else name,
+                    kind=kind,
+                    tid=r['tid'],
+                    threads=1,
+                    lines=r['lines'],
+                    first=r['first'],
+                    last=r['last'],
+                    first_line=r['first_line'],
+                    last_line=r['last_line'],
+                    latest=name,
+                )
+                continue
+            g['threads'] += 1
+            g['lines'] += r['lines']
+            if g['tid'] != r['tid']:
+                g['tid'] = None
+            if r['first'] < g['first']:
+                g['first'], g['first_line'] = r['first'], r['first_line']
+            if r['last'] > g['last']:
+                g['last'], g['last_line'], g['latest'] = r['last'], r['last_line'], name
+        return sorted(groups.values(), key=lambda g: (-g['last'], g['thread']))
+
+    (log_end,) = db.execute('SELECT max(gtime) FROM raw').fetchone()
+    rows = grouped('WHERE ' + ' AND '.join(conditions) if conditions else '', params)
+    silent = []
+    if args.start is not None:
+        seen = {(g['kind'], g['thread']) for g in rows}
+        silent = [g for g in grouped('WHERE gtime<?', [args.start]) if (g['kind'], g['thread']) not in seen]
+    for g in rows + silent:
+        g['gtime'] = g['last']
+        g['thread'] = mask.text(g['thread'])
+        g['latest'] = mask.text(g['latest'])
+        g['line'] = g['first_line']
+    ending = [g['thread'] for g in rows if log_end is not None and g['last'] >= log_end - END_MARGIN]
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    'header': {'log_end': log_end, 'logging_at_end': ending, 'window': [args.start, args.stop]},
+                    'results': rows,
+                    'silent': silent,
+                }
+            )
+        )
+        return
+
+    def ident(g):
+        tag = g['kind'] if g['kind'] and g['kind'] not in g['thread'] else ''
+        if g['tid'] and g['threads'] == 1:
+            tag = f"{tag} {g['tid']}".strip()
+        return f"{g['thread']}" + (f' ({tag})' if tag else '') + (f" ×{g['threads']}" if g['threads'] > 1 else '')
+
+    def where(t):
+        wall = (base + timedelta(seconds=t)).strftime('%H:%M:%S.%f')[:-3] if base else '?'
+        return f'{clock(t)} ({wall})'
+
+    window = ''
+    if args.start is not None or args.stop is not None:
+        window = f" from {clock(args.start) if args.start is not None else 'the start'}"
+        window += f" to {clock(args.stop) if args.stop is not None else 'the end'}"
+    print(
+        f'{len(rows)} threads logged{window}, newest last line first'
+        + ('' if args.full else '; worker pools and threads sharing a name are one row (--full lists each)')
+        + '.'
+    )
+    if log_end is not None:
+        print(
+            f'Log ends at {where(log_end)}. Logging in its last {END_MARGIN} s: ' + (', '.join(ending) or 'none') + '.'
+        )
+    limit = None if args.full else 34
+    shown = rows if limit is None else rows[:limit]
+    for g in shown:
+        latest = f", latest {g['latest']}" if g['threads'] > 1 else ''
+        span = (
+            f"lines {g['first_line']}–{g['last_line']}"
+            if g['last_line'] > g['first_line']
+            else f"line {g['first_line']}"
+        )
+        print(
+            f"{where(g['last'])} thread {ident(g)}  {g['lines']} lines from {clock(g['first'])} to {clock(g['last'])}"
+            f'{latest} [{span}]'
+        )
+    if silent:
+        names = [f"{ident(g)} last at {clock(g['last'])} [line {g['last_line']}]" for g in silent]
+        cap = None if args.full else 12
+        more = f' and {len(names) - cap} more' if cap and len(names) > cap else ''
+        print('Silent in this window (logged before it): ' + '; '.join(names[:cap]) + more)
+    if limit is not None and len(rows) > limit:
+        print('More threads available with --full')
+
+
+def known_issues(facts):
+    """Where to check whether a freeze is a known RPCS3 bug for this game, before blaming settings."""
+    title, serial = facts.get('title'), facts.get('serial')
+    if not (title or serial):
+        return None
+    query = quote_plus(f'is:issue "{title}"' if title else f'is:issue {serial}')
+    links = [f'open issues https://github.com/RPCS3/rpcs3/issues?q={query}']
+    if serial:
+        links.append(f'compatibility https://rpcs3.net/compatibility?g={quote_plus(serial)}')
+    if title:
+        links.append(f'wiki https://wiki.rpcs3.net/index.php?search={quote_plus(title)}')
+    name = ' '.join(f'{title or ""} ({serial})'.split()) if serial else title
+    return (
+        f'Before blaming settings or the game, check whether this is a known RPCS3 bug for {name}: '
+        + ', '.join(links)
+        + '. If an open issue describes it, it is a known RPCS3 bug: say so, add this log there and retest on '
+        + 'the newest RPCS3 build.'
+    )
 
 
 def select(db, args, summary):
@@ -240,9 +382,14 @@ def run(args):
         if args.command == 'log':
             header.update(facts)
         header['anchor_origin'] = base.isoformat() if base else None
+        if getattr(args, 'action', None) == 'summary' and (hint := known_issues(facts)):
+            header['known_issues'] = hint
         image = image_for(stack, facts, args.eboot)
         mask = Mask(cache_dir(), args.show_ips)
         header = mask.apply(header)
+        if args.command == 'threads':
+            threads_view(db, args, mask, base)
+            return
         is_summary = getattr(args, 'action', None) == 'summary'
         if is_summary:
             frames = [
@@ -282,6 +429,9 @@ def run(args):
                     (base + timedelta(seconds=row['gtime'])).isoformat(timespec='milliseconds') if base else None
                 )
                 row = mask.apply(row)
+                full_text = row['fields'].pop('full_text', None)
+                if full_text and not is_summary:
+                    row['summary'] = full_text  # every call outside the summary
                 if row['type'] not in (
                     'match',
                     'patch',

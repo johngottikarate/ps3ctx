@@ -276,6 +276,22 @@
       {"run": ["rate"], "expect": [
         {"where": {"type": "rate", "fields.flag": "zero"}, "count": 0}]}]},
 
+    {"id": "P2.21", "title": "a silent hang (Saints Row 2): each thread's first and last line, which threads still log after it, every call in the usage lists, audio and microphone settings, where to check for a known bug", "steps": [
+      {"run": ["log", "index", "{saints_1631}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"Audio Renderer": "Cubeb", "Audio Device": "default", "Microphone Type": "Null", "Microphone Devices": "none",
+                    "known_issues": {"has": "known RPCS3 bug for Saints Row 2 (BLUS30201): open issues https://github.com/RPCS3/rpcs3/issues?q=is%3Aissue+%22Saints+Row+2%22, compatibility https://rpcs3.net/compatibility?g=BLUS30201"}}},
+        {"row": {"type": "usage", "summary": {"has": "sys_tty_write (6.4/s) and 2 more (quiet or rate list all)"}}}]},
+      {"run": ["threads"], "expect": [
+        {"header": {"logging_at_end": ["multi_voice thread", "Performance Sensor", "PPU Syscall Usage Thread"]}},
+        {"row": {"thread": "main_thread", "tid": "0x1000000", "first_line": 2080, "last_line": 142801, "lines": 19795}},
+        {"row": {"thread": "SPUW.*", "threads": 19, "last_line": 142826, "latest": "SPUW.2"}},
+        {"row": {"thread": "RSX", "last_line": 142727}}]},
+      {"run": ["threads", "--from", "6:06"], "expect": [
+        {"values": "thread", "equal": ["multi_voice thread", "Performance Sensor", "PPU Syscall Usage Thread"]}]},
+      {"run": ["quiet", "--from", "6:00"], "expect": [
+        {"row": {"type": "usage", "summary": {"has": "sys_tty_write (6.4/s), sys_event_queue_destroy (6.4/s), sys_event_queue_create (6.4/s)"}}}]}]},
+
     {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
       {"run": ["index", "{eboot}"]},
       {"run": ["stuck", "--stacks", "{stacks_1835}", "--log", "{log_1840}", "--eboot", "9498477219171c66212d770895a45399f0672536", "--at", "18:38"],
@@ -390,6 +406,11 @@
       {"mcp": "log_summary", "text": ["frames_per_interval=unknown", "these calls stopped and never came back", "Avg. FPS below 1"]},
       {"mcp": "rate", "text": ["frames unknown / 10.00s (counter does not track frames in this game)", "kept their pace: sys_net_bnet_select (2704/s)"]},
       {"mcp": "quiet", "args": {"from": "6:00"}, "text": ["usage PPU Syscall Usage Thread  Between 6:01.009 and 6:11.009"]},
-      {"mcp": "perf", "args": {"from": "6:30", "to": "6:40"}, "text": ["2 of 28 cores at 90% or more"]}]}
+      {"mcp": "perf", "args": {"from": "6:30", "to": "6:40"}, "text": ["2 of 28 cores at 90% or more"]}]},
+    {"id": "P5.7", "title": "MCP: which threads still run after the Saints Row 2 hang, and where to check for a known bug", "steps": [
+      {"mcp": "case_open", "case": {"logs": ["{saints_1631}"]}, "max_seconds": 60, "text": ["current log: saintsrow2-hang-20261207-1631.log"]},
+      {"mcp": "threads", "args": {"from": "6:06"}, "text": ["3 threads logged from 6:06.000 to the end", "Logging in its last 12 s: multi_voice thread, Performance Sensor, PPU Syscall Usage Thread",
+        "Silent in this window (logged before it): SPUW.* ×19 last at 6:05.815 [line 142826]; main_thread (PPU 0x1000000) last at 6:05.419 [line 142801]"]},
+      {"mcp": "log_summary", "text": ["known_issues=Before blaming settings or the game", "Microphone Type=Null"]}]}
   ]
 }

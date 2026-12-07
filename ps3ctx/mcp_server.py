@@ -28,7 +28,11 @@ CAPTURE = ('.pcapng', '.pcap', '.etl')
 INSTRUCTIONS = """ps3ctx answers questions about one PS3 game run in RPCS3: the decrypted EBOOT, the RPCS3 \
 log, packet captures and freeze stack dumps. Start with case_open on a case folder or case.json, then:
 - "Why did it freeze?": log_summary, then quiet (threads that stopped logging) and loops (repeating \
-waits), then timeline around the last activity, then stuck with the case's stack dump.
+waits), threads (each thread's first and last line; with from, which threads still log after a time), then \
+timeline around the last activity, then stuck with the case's stack dump.
+- "Is it a known bug?": log_summary's known_issues line names the game's RPCS3 issue search, compatibility \
+entry and wiki page. Check them before blaming settings: a freeze an open issue describes is a known RPCS3 bug \
+for that game.
 - "What is this address?": at or fn (functions, imports and strings are named where the image knows them).
 - Network: net_summary, net_changes, and timeline (it joins the capture to the log on one clock).
 Times are game time from the log (seconds, M:SS or H:MM:SS); addresses are hexadecimal. Answers cite \
@@ -208,9 +212,20 @@ TOOLS = [
         'Threads that went quiet',
         'Threads that logged steadily, then stopped while others kept going: the first thing to read for a freeze. '
         'Also the usage event: the syscalls that stopped for good in one interval, with the ones that fell and the '
-        'ones that kept their pace (some threads still running means a livelock or a wait that never ends).',
+        'ones that kept their pace, each list complete (some threads still running means a livelock or a wait that '
+        'never ends).',
         WINDOW,
         lambda a: ['quiet', *window_args(a)],
+    ),
+    Tool(
+        'threads',
+        'Thread activity',
+        'Every thread with its first and last log line and its line count, newest last line first, and the '
+        'threads still logging at the end of the log. With from (and to), only the threads that logged in that '
+        'window, plus the ones that had logged before it and went silent: use it to see which threads still run '
+        'after a freeze. Worker pools (SPUW.*, RSX.W*) and threads sharing a name are one row.',
+        WINDOW,
+        lambda a: ['threads', *window_args(a)],
     ),
     Tool(
         'loops',

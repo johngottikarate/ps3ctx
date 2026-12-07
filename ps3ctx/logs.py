@@ -31,8 +31,22 @@ SETTINGS = re.compile(
     r'|SPU Block Size|SPU XFloat Accuracy|Preferred SPU Threads):\s*(.+)$'
 )
 GAME = ('Title:', 'Serial:', 'Version:')
+# Audio and microphone settings from the "Audio" section of the configuration dump, under their header names.
+AUDIO = {
+    'Renderer': 'Audio Renderer',
+    'Audio Provider': 'Audio Provider',
+    'Audio Format': 'Audio Format',
+    'Audio Device': 'Audio Device',
+    'Enable Buffering': 'Audio Buffering',
+    'Desired Audio Buffer Duration': 'Audio Buffer Duration',
+    'Enable Time Stretching': 'Audio Time Stretching',
+    'Microphone Type': 'Microphone Type',
+    'Microphone Devices': 'Microphone Devices',
+}
+SECTION = re.compile(r'^(\S[^:]*):\s*$')
+ENTRY = re.compile(r'^\s+([^:]+):\s*(.*)$')
 USAGE_COUNT = re.compile(r'^\s*⁂\s+(\w+)\s+\[(\d+)\]')
-LOG_CACHE_VERSION = 15
+LOG_CACHE_VERSION = 16
 RAW = namedtuple('Raw', 'line gtime level kind tid thread hle lr addr library channel text')
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -94,7 +108,24 @@ def parse(line, n):
     )
 
 
+def device(name, value):
+    """Device settings without device names, which can name a person."""
+    value = value.strip().strip('"')
+    if name == 'Microphone Devices':
+        count = len([d for d in value.split('@@@') if d.strip('@')])
+        return f'{count} set (names not shown)' if count else 'none'
+    if name == 'Audio Device':
+        return 'default' if value in ('', '@@@default@@@') else 'set (name not shown)'
+    return value
+
+
 def header(line, facts):
+    if section := SECTION.match(line):
+        facts['_section'] = section[1]
+        return
+    if facts.get('_section') == 'Audio' and (entry := ENTRY.match(line)) and entry[1] in AUDIO:
+        facts.setdefault(AUDIO[entry[1]], device(entry[1], entry[2]))
+        return
     if line.startswith('RPCS3 v'):
         facts['build'] = line.split('|')[0].strip()
     elif line.startswith('Operating system:'):
@@ -188,6 +219,7 @@ def log_index(path):
             if checked.hexdigest() != key:
                 raise ValueError('Log changed during indexing. Retry after capture finishes.')
             db.executemany('INSERT INTO raw VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', batch)
+            facts.pop('_section', None)
             detect.finish(last or 0)
             facts.update(
                 lines=n, first=first, last=last, events=db.execute('SELECT count(*) FROM events').fetchone()[0]

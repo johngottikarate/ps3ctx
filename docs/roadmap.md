@@ -1,11 +1,8 @@
 # Roadmap
 
-## Open gaps (from the case 5 rerun)
+## Open gaps
 
-- **Per-thread activity view.** Each thread's first and last line, and which threads still log after a given time. The session grepped for this.
-- **Full `usage` lists.** The `usage` event shows the top calls that stopped, fell or kept their pace; the session wanted the whole list.
-- **Audio and microphone settings in the header.** Needed to rule a headset loop in or out.
-- **Point to the game's known issues.** Two runs in a row did not call Saints Row 2's hang an RPCS3 bug. A generic hint (check the game's RPCS3 wiki page and issue tracker, try a newer build) would help for any game.
+None known. The four gaps from the case 5 rerun are closed: `threads` (each thread's first and last line, and which threads still log after a time), complete `usage` lists outside the summary, audio and microphone settings in the header, and the `known_issues` line. Rerun case 5 to see whether a session now needs no raw-log reads.
 
 ## Next steps
 

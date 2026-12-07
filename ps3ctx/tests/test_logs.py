@@ -423,10 +423,12 @@ class LogTests(unittest.TestCase):
         voice = '{PPU[0x100002a] Thread (multi_voice thread) [0x00b34804]} '
         lines = ['Current Time: 2026-04-01T12:00:00']
         totals = dict.fromkeys(('sys_gpio_set', '_sys_lwcond_signal', 'sys_mutex_lock', 'sys_event_queue_receive'), 0)
+        steady = [f'sys_keep_{i}' for i in range(7)]  # more than the six the summary shows
         for block in range(1, 10):
             # The game runs until 0:55: sys_gpio_set and lwcond signals stop then and never return,
             # sys_event_queue_receive falls to a trickle and sys_mutex_lock keeps its pace.
             add = {'sys_mutex_lock': 5000, 'sys_event_queue_receive': 15000 if block <= 6 else 1000}
+            add.update(dict.fromkeys(steady, 1000))
             if block <= 6:
                 add.update(sys_gpio_set=300, _sys_lwcond_signal=5000)
             if block in (2, 5):
@@ -471,8 +473,11 @@ class LogTests(unittest.TestCase):
             usage[0]['summary'],
             'Between 0:50.000 and 1:00.000 these calls stopped and never came back (rate before): '
             '_sys_lwcond_signal (500/s), sys_gpio_set (30/s); fell: sys_event_queue_receive 1500/s to 100/s; '
-            'kept their pace: sys_mutex_lock (500/s)',
+            'kept their pace: sys_mutex_lock (500/s), ' + ', '.join(f'sys_keep_{i} (100/s)' for i in range(6, -1, -1)),
         )
+        short = [r for r in query('log', 'summary')['results'] if r['type'] == 'usage'][0]['summary']
+        self.assertTrue(short.endswith('sys_keep_2 (100/s) and 2 more (quiet or rate list all)'), short)
+        self.assertNotIn('full_text', usage[0]['fields'])
         tty = [(r['gtime'], r['summary'], r['fields']['count']) for r in query('timeline', '--type', 'tty')['results']]
         self.assertEqual(
             tty,
@@ -485,6 +490,73 @@ class LogTests(unittest.TestCase):
         perf = query('perf')['results'][0]
         self.assertEqual(perf['fields']['pinned'], 2)
         self.assertIn('(2 of 4 cores at 90% or more: 100%, 93.7%)', perf['summary'])
+
+    def test_thread_activity_audio_settings_and_known_issues(self):
+        main_t = '{PPU[0x1000000] Thread (main_thread) [0x00b34804]} '
+        voice = '{PPU[0x100002a] Thread (multi_voice thread) [0x00b34804]} '
+        lines = [
+            'Current Time: 2026-04-01T12:00:00',
+            'Video:',
+            '  Renderer: Vulkan',
+            'Audio:',
+            '  Renderer: Cubeb',
+            '  Audio Device: "Speakers (Pat Doe Headset)"',
+            '  Microphone Type: "Standard"',
+            '  Microphone Devices: "@@@Mic of Pat@@@Second mic@@@@@@"',
+            'Input/Output:',
+            '  Camera: "Null"',
+            '·! 0:00:00.400000 SYS: Title: Some Game',
+            '·! 0:00:00.400001 SYS: Serial: BLUS00001',
+            f'·! 0:00:01.000000 {main_t}sys_timer: sys_timer_usleep(sleep_time=100)',
+            f'·! 0:00:01.500000 {voice}sys_tty: sys_tty_write(): “Problem creating headset device.“ << endl',
+            '·! 0:00:02.000000 {SPUW.1} SPU: worker started',
+            '·! 0:00:03.000000 {SPUW.2} SPU: worker started',
+            '·! 0:00:29.000000 {SPUW.1} SPU: worker idle',
+            f'·! 0:00:30.000000 {main_t}sys_timer: sys_timer_usleep(sleep_time=100)',
+            '·! 0:00:31.000000 {SPUW.2} SPU: worker idle',
+            f'·! 0:00:50.000000 {voice}sys_tty: sys_tty_write(): “Problem creating headset device.“ << endl',
+        ]
+        log = self.path / 'threads.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        header = query('log', 'summary')['header']
+        self.assertEqual(
+            {
+                k: header[k]
+                for k in ('Renderer', 'Audio Renderer', 'Audio Device', 'Microphone Type', 'Microphone Devices')
+            },
+            {
+                'Renderer': 'Vulkan',
+                'Audio Renderer': 'Cubeb',
+                'Audio Device': 'set (name not shown)',
+                'Microphone Type': 'Standard',
+                'Microphone Devices': '2 set (names not shown)',
+            },
+        )
+        self.assertNotIn('Pat', json.dumps(header))
+        self.assertNotIn('Camera', header)
+        self.assertIn('known RPCS3 bug for Some Game (BLUS00001)', header['known_issues'])
+        self.assertIn('https://github.com/RPCS3/rpcs3/issues?q=is%3Aissue+%22Some+Game%22', header['known_issues'])
+        self.assertIn('https://rpcs3.net/compatibility?g=BLUS00001', header['known_issues'])
+
+        out = query('threads')
+        self.assertEqual(out['header']['logging_at_end'], ['multi_voice thread'])
+        rows = {r['thread']: r for r in out['results']}
+        self.assertEqual([r['thread'] for r in out['results'][:3]], ['multi_voice thread', 'SPUW.*', 'main_thread'])
+        pool = rows['SPUW.*']
+        self.assertEqual(
+            (pool['threads'], pool['lines'], pool['first'], pool['last'], pool['latest']), (2, 4, 2, 31, 'SPUW.2')
+        )
+        self.assertEqual((rows['main_thread']['first_line'], rows['main_thread']['last_line']), (13, 18))
+        after = query('threads', '--from', '0:32')
+        self.assertEqual([r['thread'] for r in after['results']], ['multi_voice thread'])
+        self.assertEqual([r['thread'] for r in after['silent']][:2], ['SPUW.*', 'main_thread'])
+        full = [r['thread'] for r in query('threads', '--full')['results']]
+        self.assertIn('SPUW.1', full)
+        self.assertIn('SPUW.2', full)
+        with redirect_stdout(io.StringIO()) as text:
+            main(['threads', '--from', '0:32'])
+        self.assertIn('Silent in this window (logged before it): SPUW.* ×2 last at 0:31.000 [line 19]', text.getvalue())
 
     def test_header_game_and_settings_and_crash_state_at_a_fatal_error(self):
         main = '{PPU[0x1000000] Thread (main_thread) [0x0061c00c]} '

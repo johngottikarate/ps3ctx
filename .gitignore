@@ -24,6 +24,5 @@ acceptance-paths.json
 snapshot-config.json
 .mcp.json
 
-# Private notes
-CODEX-HANDOFF.md
+# Blind-test keys stay local
 BLIND-TEST-GRADING*.md

@@ -725,29 +725,35 @@ class Detector:
         def per_second(r):
             return f'{r:.0f}/s' if r >= 10 else f'{r:.1f}/s'
 
-        def top(items, form):
+        def top(items, form, limit):
             items = sorted(items, reverse=True)
-            text = ', '.join(form(*i) for i in items[:6])
-            return text + (f' and {len(items) - 6} more' if len(items) > 6 else '')
+            text = ', '.join(form(*i) for i in items[:limit])
+            return text + (
+                f' and {len(items) - limit} more (quiet or rate list all)' if limit and len(items) > limit else ''
+            )
 
-        parts = [
-            f'Between {stamp(blocks[last - 1][0])} and {stamp(blocks[last][0])} these calls stopped and never came back '
-            f'(rate before): ' + top(stopped, lambda r, n: f'{n} ({per_second(r)})')
-        ]
-        if fell:
-            parts.append('fell: ' + top(fell, lambda r, n, p: f'{n} {per_second(r)} to {per_second(p)}'))
-        if kept:
-            parts.append('kept their pace: ' + top(kept, lambda r, n, p: f'{n} ({per_second(r)})'))
-        if rose:
-            parts.append('rose: ' + top(rose, lambda r, n, p: f'{n} {per_second(p)} to {per_second(r)}'))
+        def describe(limit):
+            parts = [
+                f'Between {stamp(blocks[last - 1][0])} and {stamp(blocks[last][0])} these calls stopped and never '
+                f'came back (rate before): ' + top(stopped, lambda r, n: f'{n} ({per_second(r)})', limit)
+            ]
+            if fell:
+                parts.append('fell: ' + top(fell, lambda r, n, p: f'{n} {per_second(r)} to {per_second(p)}', limit))
+            if kept:
+                parts.append('kept their pace: ' + top(kept, lambda r, n, p: f'{n} ({per_second(r)})', limit))
+            if rose:
+                parts.append('rose: ' + top(rose, lambda r, n, p: f'{n} {per_second(p)} to {per_second(r)}', limit))
+            return '; '.join(parts)
+
         row = SimpleNamespace(
             gtime=blocks[last][0], thread='PPU Syscall Usage Thread', lr=None, addr=None, line=blocks[last][1] - 1
         )
         self.emit(
             'usage',
             row,
-            '; '.join(parts),
+            describe(6),
             since=blocks[last - 1][0],
+            full_text=describe(None),  # every call in each list, shown outside the summary
             stopped=[n for _, n in sorted(stopped, reverse=True)],
             fell=[n for _, n, _ in sorted(fell, reverse=True)],
             kept=[n for _, n, _ in sorted(kept, reverse=True)],
