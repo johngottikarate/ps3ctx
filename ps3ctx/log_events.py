@@ -72,6 +72,25 @@ def human(n):
         n /= 1024
 
 
+def usage_blocks(db):
+    """RPCS3's PPU syscall usage lists as [gtime, first line, {call: count in the interval}, {calls listed for the
+    first time}]. A list names only the calls made since the last one, with running totals, so a call missing from a
+    list made no calls in that interval; a call's first listing holds its whole total so far, not one interval."""
+    blocks, totals = [], {}
+    sql = 'SELECT gtime,min(line),syscall,max(count) FROM counts GROUP BY gtime,syscall ORDER BY gtime'
+    for gtime, line, name, count in db.execute(sql):
+        if not blocks or blocks[-1][0] != gtime:
+            blocks.append([gtime, line, {}, set()])
+        block = blocks[-1]
+        block[1] = min(block[1], line)
+        previous = totals.get(name)
+        if previous is None:
+            block[3].add(name)
+        block[2][name] = count if previous is None or count < previous else count - previous
+        totals[name] = count
+    return blocks
+
+
 def stamp(t):
     ms = round(t * 1000)
     return f'{ms // 60000}:{ms // 1000 % 60:02}.{ms % 1000:03}'
@@ -673,18 +692,8 @@ class Detector:
         """From the PPU syscall stats: the interval in which steady calls stopped for good, and what kept going.
         RPCS3 lists only the calls made since its last list, with running totals, so a call missing from a list
         made no calls in that interval."""
-        blocks, totals = [], {}
-        sql = 'SELECT gtime,min(line),syscall,max(count) FROM counts GROUP BY gtime,syscall ORDER BY gtime'
-        for gtime, line, name, count in self.db.execute(sql):
-            if not blocks or blocks[-1][0] != gtime:
-                blocks.append([gtime, line, {}, set()])
-            block = blocks[-1]
-            block[1] = min(block[1], line)
-            previous = totals.get(name)
-            if previous is None:
-                block[3].add(name)  # first listing: its whole total so far, not one interval
-            block[2][name] = count if previous is None or count < previous else count - previous
-            totals[name] = count
+        blocks = usage_blocks(self.db)
+        totals = {name for block in blocks for name in block[2]}
 
         def rate(i, name):
             if name in blocks[i][3]:

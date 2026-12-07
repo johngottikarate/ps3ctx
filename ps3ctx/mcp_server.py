@@ -28,8 +28,10 @@ CAPTURE = ('.pcapng', '.pcap', '.etl')
 INSTRUCTIONS = """ps3ctx answers questions about one PS3 game run in RPCS3: the decrypted EBOOT, the RPCS3 \
 log, packet captures and freeze stack dumps. Start with case_open on a case folder or case.json, then:
 - "Why did it freeze?": log_summary, then quiet (threads that stopped logging) and loops (repeating \
-waits), threads (each thread's first and last line; with from, which threads still log after a time), then \
-timeline around the last activity, then stuck with the case's stack dump.
+waits), threads (each thread's first and last line, its longest silence and its last message; with from, which \
+threads still log after a time), calls (every syscall's rate in one interval against the one before), then \
+timeline around the last activity (types ["raw"] with a thread shows that thread's own log lines), then \
+stuck with the case's stack dump.
 - "Is it a known bug?": log_summary's known_issues line names the game's RPCS3 issue search, compatibility \
 entry and wiki page. Check them before blaming settings: a freeze an open issue describes is a known RPCS3 bug \
 for that game.
@@ -199,7 +201,8 @@ TOOLS = [
             types={
                 'type': 'array',
                 'items': {'type': 'string'},
-                'description': 'Event types to keep, for example quiet, loop, error, warn, frozen, mem, rate, usage, tty, spu-stop, match, gpu, net-gap.',
+                'description': 'Event types to keep, for example quiet, loop, error, warn, frozen, mem, rate, usage, tty, spu-stop, match, gpu, net-gap. '
+                'raw gives the parsed source lines themselves: with thread and a short window, a thread\'s last lines before a hang.',
             },
             around=string('Event type or game time to center on.'),
             around_seconds=number('Half-width of the around window in seconds (default 5).'),
@@ -220,12 +223,29 @@ TOOLS = [
     Tool(
         'threads',
         'Thread activity',
-        'Every thread with its first and last log line and its line count, newest last line first, and the '
-        'threads still logging at the end of the log. With from (and to), only the threads that logged in that '
+        'Every thread with its first and last log line, its line count, its longest silence (with where it began), '
+        'the silence after its last line when that runs to the end, and its last message, newest last line first, '
+        'and the threads still logging at the end of the log. A final silence longer than any earlier one is the '
+        'hang; a thread that often goes quiet that long (shader compiles, loading) is not evidence. With from (and to), only the threads that logged in that '
         'window, plus the ones that had logged before it and went silent: use it to see which threads still run '
         'after a freeze. Worker pools (SPUW.*, RSX.W*) and threads sharing a name are one row.',
         WINDOW,
         lambda a: ['threads', *window_args(a)],
+    ),
+    Tool(
+        'calls',
+        'Syscall rates',
+        'Every syscall\'s rate from RPCS3\'s PPU usage lists (about every 10 s). With at, the interval that ends at '
+        'or after that time against the interval before it, marking calls that stopped or started; without at, the '
+        'average rate over from/to (or the whole log), with the first and last interval\'s rate. Use it before '
+        'and after a hang to see what kept running.',
+        {
+            'at': string('Game time; shows the usage interval ending at or after it.'),
+            'from': WINDOW['from'],
+            'to': WINDOW['to'],
+            'log_sha1': WINDOW['log_sha1'],
+        },
+        lambda a: ['calls', *window_args(a, ('from', 'to', 'log_sha1')), *optional(a, 'at', '--at')],
     ),
     Tool(
         'loops',

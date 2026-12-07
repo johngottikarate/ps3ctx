@@ -1,10 +1,8 @@
 # Roadmap
 
-## Open gaps (from the third run of case 5, 9/10)
+## Open gaps
 
-- **A thread's last raw lines.** `timeline` shows source lines with type `raw`, but no tool description says so; the session read the lines before the hang and main_thread's calls other than its per-frame one from the log.
-- **One interval's full syscall counts.** The `usage` event summarises the change; the session still read three usage lists (before, at and after the hang) to see every call.
-- **Each thread's longest silence.** To show the final silence is longer than any loading screen, the session timed main_thread's gaps itself (and missed the longest, 32 s at boot).
+None known. The gaps from the third run of case 5 (9/10) are closed: each thread's longest and final silence and last message in `threads`, one interval's syscall rates against the one before in `calls`, and a thread's own lines through `timeline` with part of its name and type `raw`. Next: a fourth run of case 5, or a new game.
 
 ## Next steps
 

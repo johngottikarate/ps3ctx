@@ -478,6 +478,19 @@ class LogTests(unittest.TestCase):
         short = [r for r in query('log', 'summary')['results'] if r['type'] == 'usage'][0]['summary']
         self.assertTrue(short.endswith('sys_keep_2 (100/s) and 2 more (quiet or rate list all)'), short)
         self.assertNotIn('full_text', usage[0]['fields'])
+        # One interval against the one before: what stopped and what kept its pace.
+        at = {r['syscall']: r for r in query('calls', '--at', '1:10')['results']}
+        self.assertEqual(
+            (at['sys_gpio_set']['rate'], at['sys_gpio_set']['before'], at['sys_gpio_set']['status']), (0, 30, 'stopped')
+        )
+        self.assertEqual(at['_sys_lwcond_signal']['status'], 'stopped')
+        self.assertEqual(
+            (at['sys_mutex_lock']['rate'], at['sys_mutex_lock']['before'], at['sys_mutex_lock']['status']),
+            (500, 500, ''),
+        )
+        window = {r['syscall']: r for r in query('calls', '--from', '0:20', '--to', '1:00')['results']}
+        self.assertEqual((window['sys_gpio_set']['rate'], window['sys_gpio_set']['intervals']), (30, 4))
+        self.assertEqual(window['sys_event_queue_receive']['last_rate'], 1500)
         tty = [(r['gtime'], r['summary'], r['fields']['count']) for r in query('timeline', '--type', 'tty')['results']]
         self.assertEqual(
             tty,
@@ -548,6 +561,14 @@ class LogTests(unittest.TestCase):
             (pool['threads'], pool['lines'], pool['first'], pool['last'], pool['latest']), (2, 4, 2, 31, 'SPUW.2')
         )
         self.assertEqual((rows['main_thread']['first_line'], rows['main_thread']['last_line']), (13, 18))
+        main_row = rows['main_thread']
+        self.assertEqual((main_row['longest_gap'], main_row['gap_from'], main_row['gap_line']), (29, 1, 18))
+        self.assertEqual(main_row['silent_to_end'], 20)
+        self.assertIsNone(rows['multi_voice thread']['silent_to_end'])
+        self.assertEqual(main_row['last_text'], 'sys_timer_usleep(sleep_time=100)')
+        # A part of a thread name selects it, as the MCP tools say.
+        raw = query('timeline', '--thread', 'multi_voice', '--type', 'raw')['results']
+        self.assertEqual([r['line'] for r in raw], [14, 20])
         after = query('threads', '--from', '0:32')
         self.assertEqual([r['thread'] for r in after['results']], ['multi_voice thread'])
         self.assertEqual([r['thread'] for r in after['silent']][:2], ['SPUW.*', 'main_thread'])

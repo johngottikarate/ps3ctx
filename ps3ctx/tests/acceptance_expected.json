@@ -292,6 +292,20 @@
       {"run": ["quiet", "--from", "6:00"], "expect": [
         {"row": {"type": "usage", "summary": {"has": "sys_tty_write (6.4/s), sys_event_queue_destroy (6.4/s), sys_event_queue_create (6.4/s)"}}}]}]},
 
+    {"id": "P2.22", "title": "a silent hang (Saints Row 2) without raw reads: each thread's longest silence against its final one and its last message, one interval's syscall rates against the one before, a thread's own lines by part of its name", "steps": [
+      {"run": ["log", "index", "{saints_1631}"]},
+      {"run": ["threads"], "expect": [
+        {"row": {"thread": "main_thread", "longest_gap": {"~": 32.092, "tol": 0.01}, "gap_line": 2522, "silent_to_end": {"~": 74.169, "tol": 0.01},
+                 "last_text": {"prefix": "sys_memory_get_user_memory_size(mem_info="}}},
+        {"row": {"thread": "RSX", "longest_gap": {"~": 78.923, "tol": 0.01}, "silent_to_end": {"~": 75.047, "tol": 0.01}}},
+        {"row": {"thread": "multi_voice thread", "silent_to_end": null}}]},
+      {"run": ["calls", "--at", "6:21"], "expect": [
+        {"where": {"status": "stopped"}, "values": "syscall", "equal": ["_sys_lwcond_signal", "sys_gpio_set", "sys_memory_get_user_memory_size"]},
+        {"row": {"syscall": "sys_mutex_lock", "rate": {"~": 511, "tol": 1}, "before": {"~": 511, "tol": 1}, "status": ""}},
+        {"row": {"syscall": "sys_event_queue_receive", "rate": {"~": 97, "tol": 1}, "before": {"~": 936, "tol": 1}}}]},
+      {"run": ["timeline", "--thread", "multi_voice", "--type", "raw", "--from", "6:00", "--to", "6:00.1"], "expect": [
+        {"row": {"type": "raw", "line": 142143, "summary": {"has": "Detected headset device"}}}]}]},
+
     {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
       {"run": ["index", "{eboot}"]},
       {"run": ["stuck", "--stacks", "{stacks_1835}", "--log", "{log_1840}", "--eboot", "9498477219171c66212d770895a45399f0672536", "--at", "18:38"],
@@ -411,6 +425,11 @@
       {"mcp": "case_open", "case": {"logs": ["{saints_1631}"]}, "max_seconds": 60, "text": ["current log: saintsrow2-hang-20261207-1631.log"]},
       {"mcp": "threads", "args": {"from": "6:06"}, "text": ["3 threads logged from 6:06.000 to the end", "Logging in its last 12 s: multi_voice thread, Performance Sensor, PPU Syscall Usage Thread",
         "Silent in this window (logged before it): SPUW.* ×19 last at 6:05.815 [line 142826]; main_thread (PPU 0x1000000) last at 6:05.419 [line 142801]"]},
-      {"mcp": "log_summary", "text": ["known_issues=Before blaming settings or the game", "Microphone Type=Null"]}]}
+      {"mcp": "log_summary", "text": ["known_issues=Before blaming settings or the game", "Microphone Type=Null"]}]},
+    {"id": "P5.8", "title": "MCP: the Saints Row 2 hang's thread silences, syscall rates around it and a thread's own lines, from the tools alone", "steps": [
+      {"mcp": "case_open", "case": {"logs": ["{saints_1631}"]}, "max_seconds": 60, "text": ["current log: saintsrow2-hang-20261207-1631.log"]},
+      {"mcp": "threads", "text": ["main_thread (PPU 0x1000000)", "longest silence 32.1 s from 0:03.778 [line 2522]; then silent 74.2 s to the end", "timeline with --thread NAME --type raw"]},
+      {"mcp": "calls", "args": {"at": "6:21"}, "text": ["Syscall rates in the interval 6:11.009–6:21.009", "sys_gpio_set 0.0/s (before 15/s) stopped", "sys_mutex_lock 511/s (before 511/s)"]},
+      {"mcp": "timeline", "args": {"thread": "multi_voice", "types": ["raw"], "from": "6:00", "to": "6:00.1"}, "text": ["Detected headset device", "[line 142143]"]}]}
   ]
 }

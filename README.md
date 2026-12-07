@@ -8,7 +8,7 @@ Every answer cites where it came from: an event's line in the log (`[line 110593
 
 | Input | Commands | What you get |
 |---|---|---|
-| RPCS3 log | `log summary`, `timeline`, `quiet`, `threads`, `loops`, `rate`, `perf`, `files`, `mem` | The game, its serial and the settings in effect (audio and microphone too); where to check whether it is a known RPCS3 bug for that game; threads that went quiet, and each thread's first and last line; repeating loops; frame rate; CPU (with pinned cores) and RAM; files, movies and saves; memory faults traced to the mapping that held the address; RPCS3's own warnings and crash state; the syscalls that stopped at a hang and the ones that kept going; the game's own console messages; known problems recognised from the log alone |
+| RPCS3 log | `log summary`, `timeline`, `quiet`, `threads`, `calls`, `loops`, `rate`, `perf`, `files`, `mem` | The game, its serial and the settings in effect (audio and microphone too); where to check whether it is a known RPCS3 bug for that game; threads that went quiet, and each thread's first and last line, longest silence and last message; every syscall's rate around a hang; repeating loops; frame rate; CPU (with pinned cores) and RAM; files, movies and saves; memory faults traced to the mapping that held the address; RPCS3's own warnings and crash state; the syscalls that stopped at a hang and the ones that kept going; the game's own console messages; known problems recognised from the log alone |
 | Decrypted EBOOT | `index`, `at`, `fn`, `xrefs`, `imports`, `strings`, `spu` | Functions, callers, string and global references (TOC- and `.bss`-aware), named imports, embedded SPU programs |
 | Freeze stack dump (cdb) | `stuck`, `snap` | Host and guest threads classified (parked, lock wait, running), joined to the log and the EBOOT, matched against known freeze signatures |
 | Packet capture | `net index`, `net summary`, `net gaps`, `net seq`, `net changes` | Flows, gaps, sequence counters and traffic changes, on the same clock as the log |
@@ -34,7 +34,7 @@ Caches live in `%LOCALAPPDATA%\ps3ctx`. Your files never leave the machine.
 
 ## Using it from an AI assistant (MCP)
 
-`python -m ps3ctx mcp` serves 23 tools over stdio with no extra dependencies. Each tool runs the matching CLI command and returns its text, 40 lines unless the call asks for more (up to 400). Start with `case_open` on a folder that holds the run's files (`RPCS3.log`, `EBOOT.elf`, a cdb stack dump, captures).
+`python -m ps3ctx mcp` serves 24 tools over stdio with no extra dependencies. Each tool runs the matching CLI command and returns its text, 40 lines unless the call asks for more (up to 400). Start with `case_open` on a folder that holds the run's files (`RPCS3.log`, `EBOOT.elf`, a cdb stack dump, captures).
 
 Claude Code (`.mcp.json`):
 
@@ -50,7 +50,7 @@ Codex (`config.toml`):
 ## How it was tested
 
 - **52 synthetic tests**: `python -m unittest discover -s ps3ctx/tests`.
-- **42 real-file acceptance checks** on Blitz, Split/Second, Saints Row 2 and Need for Speed: ProStreet logs, an EBOOT, cdb dumps and captures: `python -m ps3ctx.tests.acceptance_local`. Only names, SHA-1s, counts and times are committed; the files stay on the machine that made them, so the checks skip what you do not have. Each new feature is checked by turning it off and watching its check fail.
+- **44 real-file acceptance checks** on Blitz, Split/Second, Saints Row 2 and Need for Speed: ProStreet logs, an EBOOT, cdb dumps and captures: `python -m ps3ctx.tests.acceptance_local`. Only names, SHA-1s, counts and times are committed; the files stay on the machine that made them, so the checks skip what you do not have. Each new feature is checked by turning it off and watching its check fail.
 - **Blind tests**: a fresh AI session gets only a case folder and the MCP server, and its diagnosis is graded against a key sealed before the run. Every raw-log read it needed became a feature. Five cases, eleven runs, 6.5 to 10 out of 10. See [blind testing](docs/blind-testing.md).
 
 ## Docs

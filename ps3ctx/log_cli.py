@@ -14,7 +14,7 @@ import sys
 from .index import cache_dir, connect
 from .logs import log_index, open_log, seconds
 
-COMMANDS = ('log', 'timeline', 'quiet', 'loops', 'net', 'rate', 'perf', 'files', 'mem', 'threads')
+COMMANDS = ('log', 'timeline', 'quiet', 'loops', 'net', 'rate', 'perf', 'files', 'mem', 'threads', 'calls')
 TYPES = {
     'quiet': ('quiet', 'usage'),
     'loops': ('loop',),
@@ -138,11 +138,20 @@ def threads_view(db, args, mask, base):
             params.append(value)
     sql = """SELECT kind,tid,thread,count(*) AS lines,min(gtime) AS first,max(gtime) AS last,
              min(line) AS first_line,max(line) AS last_line FROM raw {} GROUP BY kind,tid,thread"""
+    # One min() or max() per query, so SQLite takes the other columns from that row.
+    gap_sql = """SELECT kind,tid,thread,max(gap) AS gap,gtime-gap AS gap_from,line AS gap_line FROM
+             (SELECT kind,tid,thread,line,gtime,gtime-lag(gtime) OVER (PARTITION BY kind,tid,thread ORDER BY line) AS gap
+              FROM raw {}) GROUP BY kind,tid,thread"""
+    last_sql = 'SELECT kind,tid,thread,max(line),text FROM raw {} GROUP BY kind,tid,thread'
 
     def grouped(where, values):
         groups = {}
+        gaps = {(r[0], r[1], r[2]): r[3:] for r in db.execute(gap_sql.format(where), values)}
+        texts = {(r[0], r[1], r[2]): r[4] for r in db.execute(last_sql.format(where), values)}
         for r in db.execute(sql.format(where), values):
             r = dict(r)
+            gap, gap_from, gap_line = gaps.get((r['kind'], r['tid'], r['thread'])) or (None, None, None)
+            last_text = texts.get((r['kind'], r['tid'], r['thread']))
             if args.thread and args.thread.lower() not in (r['thread'] or '').lower():
                 continue
             name = r['thread'] or r['kind'] or '?'
@@ -165,6 +174,10 @@ def threads_view(db, args, mask, base):
                     first_line=r['first_line'],
                     last_line=r['last_line'],
                     latest=name,
+                    longest_gap=gap,
+                    gap_from=gap_from,
+                    gap_line=gap_line,
+                    last_text=last_text,
                 )
                 continue
             g['threads'] += 1
@@ -174,7 +187,9 @@ def threads_view(db, args, mask, base):
             if r['first'] < g['first']:
                 g['first'], g['first_line'] = r['first'], r['first_line']
             if r['last'] > g['last']:
-                g['last'], g['last_line'], g['latest'] = r['last'], r['last_line'], name
+                g['last'], g['last_line'], g['latest'], g['last_text'] = r['last'], r['last_line'], name, last_text
+            if gap is not None and (g['longest_gap'] is None or gap > g['longest_gap']):
+                g['longest_gap'], g['gap_from'], g['gap_line'] = gap, gap_from, gap_line
         return sorted(groups.values(), key=lambda g: (-g['last'], g['thread']))
 
     (log_end,) = db.execute('SELECT max(gtime) FROM raw').fetchone()
@@ -187,7 +202,11 @@ def threads_view(db, args, mask, base):
         g['gtime'] = g['last']
         g['thread'] = mask.text(g['thread'])
         g['latest'] = mask.text(g['latest'])
+        g['last_text'] = mask.text(g['last_text'] or '')[:160]
         g['line'] = g['first_line']
+        # The silence after the last line, when it runs to the end of the log: compare it with longest_gap.
+        end = log_end if args.stop is None else min(log_end, args.stop)
+        g['silent_to_end'] = round(end - g['last'], 3) if end - g['last'] > END_MARGIN else None
     ending = [g['thread'] for g in rows if log_end is not None and g['last'] >= log_end - END_MARGIN]
     if args.json:
         print(
@@ -233,9 +252,18 @@ def threads_view(db, args, mask, base):
             if g['last_line'] > g['first_line']
             else f"line {g['first_line']}"
         )
+        quiet = ''
+        if g['longest_gap'] is not None:
+            who = ' (of any one of them)' if g['threads'] > 1 else ''
+            quiet = (
+                f"; longest silence{who} {g['longest_gap']:.1f} s from {clock(g['gap_from'])} [line {g['gap_line']}]"
+            )
+        if g['silent_to_end'] is not None:
+            quiet += f"; then silent {g['silent_to_end']:.1f} s to the end"
+        last_text = f'; last: {g["last_text"][:100]}' if g['last_text'] else ''
         print(
             f"{where(g['last'])} thread {ident(g)}  {g['lines']} lines from {clock(g['first'])} to {clock(g['last'])}"
-            f'{latest} [{span}]'
+            f'{latest}{quiet}{last_text} [{span}]'
         )
     if silent:
         names = [f"{ident(g)} last at {clock(g['last'])} [line {g['last_line']}]" for g in silent]
@@ -244,6 +272,104 @@ def threads_view(db, args, mask, base):
         print('Silent in this window (logged before it): ' + '; '.join(names[:cap]) + more)
     if limit is not None and len(rows) > limit:
         print('More threads available with --full')
+    print(
+        "A thread's own source lines: timeline with --thread NAME --type raw (a window keeps it short); "
+        'loops collapses its repeated calls.'
+    )
+
+
+def calls_view(db, args, mask, base):
+    """Every syscall's rate from RPCS3's usage lists: averaged over a window, or one interval against the one before."""
+    from .log_events import usage_blocks
+
+    blocks = usage_blocks(db)
+    spans = [(i, blocks[i - 1][0], blocks[i][0]) for i in range(1, len(blocks))]
+
+    def rate(i, name):
+        """Calls per second in interval i, or None when this list is the call's first (its whole total so far)."""
+        if name in blocks[i][3]:
+            return None
+        return blocks[i][2].get(name, 0) / max(blocks[i][0] - blocks[i - 1][0], 1e-9)
+
+    def per_second(r):
+        if r is None:
+            return 'first listed'
+        return f'{r:.0f}/s' if r >= 10 else f'{r:.1f}/s'
+
+    rows = []
+    if args.at is not None:
+        pick = next((i for i, a, b in spans if b >= args.at), None)
+        if pick is None:
+            raise ValueError('No usage list at or after that time')
+        title = f'Syscall rates in the interval {clock(blocks[pick - 1][0])}–{clock(blocks[pick][0])}'
+        title += f', against {clock(blocks[pick - 2][0])}–{clock(blocks[pick - 1][0])} before it' if pick >= 2 else ''
+        names = set(blocks[pick][2]) | (set(blocks[pick - 1][2]) if pick >= 2 else set())
+        for name in names:
+            now = rate(pick, name)
+            before = rate(pick - 1, name) if pick >= 2 else None
+            status = ''
+            if now == 0 and before:
+                status = 'stopped'
+            elif now and before == 0 and pick >= 2 and name not in blocks[pick - 1][3]:
+                status = 'started'
+            rows.append(dict(syscall=name, rate=now, before=before, status=status))
+        key = 'rate'
+        line = blocks[pick][1] - 1
+        gtime = blocks[pick][0]
+    else:
+        chosen = [
+            (i, a, b)
+            for i, a, b in spans
+            if (args.start is None or b > args.start) and (args.stop is None or a < args.stop)
+        ]
+        if not chosen:
+            raise ValueError('No usage interval in that window')
+        title = f'Syscall rates over {len(chosen)} intervals from {clock(chosen[0][1])} to {clock(chosen[-1][2])}'
+        names = {n for i, _, _ in chosen for n in blocks[i][2]}
+        for name in names:
+            rates = [(i, rate(i, name)) for i, _, _ in chosen]
+            known = [(i, r) for i, r in rates if r is not None]
+            if not known:
+                continue
+            elapsed = sum(blocks[i][0] - blocks[i - 1][0] for i, _ in known)
+            count = sum(blocks[i][2].get(name, 0) for i, _ in known)
+            rows.append(
+                dict(
+                    syscall=name,
+                    rate=count / max(elapsed, 1e-9),
+                    first_rate=known[0][1],
+                    last_rate=known[-1][1],
+                    present=sum(1 for _, r in known if r),
+                    intervals=len(known),
+                )
+            )
+        key = 'rate'
+        line = blocks[chosen[-1][0]][1] - 1
+        gtime = chosen[-1][2]
+    # Calls that stopped first: they are the point at a hang, and rate order would put them last.
+    rows.sort(key=lambda r: (r.get('status') != 'stopped', -(r[key] or 0), -(r.get('before') or 0), r['syscall']))
+    for r in rows:
+        r.update(type='calls', gtime=gtime, line=line, thread='PPU Syscall Usage Thread')
+    if args.json:
+        print(json.dumps({'header': {'title': title}, 'results': rows}))
+        return
+    print(title + '. A call first listed in an interval has no rate there (the list gives its whole total so far).')
+    limit = None if args.full else 36
+    for r in rows[:limit]:
+        if args.at is not None:
+            text = f"{r['syscall']} {per_second(r['rate'])}"
+            if r['before'] is not None or r['status']:
+                text += f" (before {per_second(r['before'])})"
+            text += f" {r['status']}".rstrip()
+        else:
+            text = (
+                f"{r['syscall']} {per_second(r['rate'])} (first interval {per_second(r['first_rate'])}, "
+                f"last {per_second(r['last_rate'])}; called in {r['present']} of {r['intervals']})"
+            )
+        print(text)
+    print(f'[line {line}]' if args.at is not None else f'Last list in the window: [line {line}]')
+    if limit is not None and len(rows) > limit:
+        print(f'{len(rows) - limit} more calls with --full')
 
 
 def known_issues(facts):
@@ -286,7 +412,7 @@ def select(db, args, summary):
             center = found[0]
         width = seconds(width.lstrip('±+').removesuffix('s'))
         start, stop = center - width, center + width
-    for clause, value in [('gtime>=?', start), ('gtime<=?', stop), ('thread=?', args.thread)]:
+    for clause, value in [('gtime>=?', start), ('gtime<=?', stop), ('instr(lower(thread),lower(?))>0', args.thread)]:
         if value is not None:
             conditions.append(clause)
             params.append(value)
@@ -389,6 +515,9 @@ def run(args):
         header = mask.apply(header)
         if args.command == 'threads':
             threads_view(db, args, mask, base)
+            return
+        if args.command == 'calls':
+            calls_view(db, args, mask, base)
             return
         is_summary = getattr(args, 'action', None) == 'summary'
         if is_summary:
@@ -495,6 +624,8 @@ def main(argv):
     parser.add_argument('--anchor')
     if argv[0] == 'timeline':
         parser.add_argument('--net', type=Path, metavar='CAPTURE')
+    if argv[0] == 'calls':
+        parser.add_argument('--at', type=seconds, help='the usage interval that ends at or after this game time')
     if argv[0] == 'mem':
         parser.add_argument(
             '--addr', type=lambda v: int(v, 16), help='guest address (hex) to trace through map and unmap calls'
