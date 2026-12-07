@@ -51,7 +51,7 @@ Codex (`config.toml`):
 
 - **52 synthetic tests**: `python -m unittest discover -s ps3ctx/tests`.
 - **42 real-file acceptance checks** on Blitz, Split/Second, Saints Row 2 and Need for Speed: ProStreet logs, an EBOOT, cdb dumps and captures: `python -m ps3ctx.tests.acceptance_local`. Only names, SHA-1s, counts and times are committed; the files stay on the machine that made them, so the checks skip what you do not have. Each new feature is checked by turning it off and watching its check fail.
-- **Blind tests**: a fresh AI session gets only a case folder and the MCP server, and its diagnosis is graded against a key sealed before the run. Every raw-log read it needed became a feature. Five cases, ten runs, 6.5 to 10 out of 10. See [blind testing](docs/blind-testing.md).
+- **Blind tests**: a fresh AI session gets only a case folder and the MCP server, and its diagnosis is graded against a key sealed before the run. Every raw-log read it needed became a feature. Five cases, eleven runs, 6.5 to 10 out of 10. See [blind testing](docs/blind-testing.md).
 
 ## Docs
 

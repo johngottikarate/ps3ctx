@@ -1,8 +1,10 @@
 # Roadmap
 
-## Open gaps
+## Open gaps (from the third run of case 5, 9/10)
 
-None known. The four gaps from the case 5 rerun are closed: `threads` (each thread's first and last line, and which threads still log after a time), complete `usage` lists outside the summary, audio and microphone settings in the header, and the `known_issues` line. Rerun case 5 to see whether a session now needs no raw-log reads.
+- **A thread's last raw lines.** `timeline` shows source lines with type `raw`, but no tool description says so; the session read the lines before the hang and main_thread's calls other than its per-frame one from the log.
+- **One interval's full syscall counts.** The `usage` event summarises the change; the session still read three usage lists (before, at and after the hang) to see every call.
+- **Each thread's longest silence.** To show the final silence is longer than any loading screen, the session timed main_thread's gaps itself (and missed the longest, 32 s at boot).
 
 ## Next steps
 
