@@ -2,7 +2,7 @@
 
 ## Open gaps
 
-None known. The gaps from the third run of case 5 (9/10) are closed: each thread's longest and final silence and last message in `threads`, one interval's syscall rates against the one before in `calls`, and a thread's own lines through `timeline` with part of its name and type `raw`. Next: a fourth run of case 5, or a new game.
+None known. The gaps from the third run of case 5 (9/10) are closed: each thread's longest and final silence and last message in `threads`, one interval's syscall rates against the one before in `calls`, and a thread's own lines through `timeline` with part of its name and type `raw`. The fourth run of case 5 then scored 9.5/10 with no raw-log reads. Next: a new game, to find what Saints Row 2 and Split/Second did not exercise.
 
 ## Next steps
 
