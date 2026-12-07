@@ -1,0 +1,602 @@
+from contextlib import redirect_stdout, closing
+import io
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from ps3ctx.index import build, cache_dir
+from ps3ctx.log_cli import main
+from ps3ctx.logs import open_log, parse
+from ps3ctx.tests.test_index import fixture
+
+SAMPLE = Path(__file__).with_name('logs') / 'session.txt'
+
+
+def query(*args):
+    with redirect_stdout(io.StringIO()) as out:
+        main([*args, '--json'])
+    return json.loads(out.getvalue())
+
+
+class LogTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name)
+        env = patch.dict(os.environ, LOCALAPPDATA=temp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        cache_dir().mkdir()
+        (cache_dir() / 'roles.json').write_text(json.dumps({'192.0.2.1': 'host'}))
+        (cache_dir() / 'redact.txt').write_text('ToyPilot\n')
+
+    def test_fields_and_events(self):
+        h = query('log', 'index', str(SAMPLE))['header']
+        self.assertEqual((h['start'], h['PPU Threads'], h['gpu']), ('2026-04-01T23:59:00', '2', 'Test GPU'))
+        rows = query('timeline', '--full')['results']
+        by = lambda kind: [r for r in rows if r['type'] == kind]
+        self.assertEqual([r['fields']['resolved'] for r in by('dns')], [True, False])
+        net = by('connect')
+        self.assertEqual([r['fields']['outcome'] for r in net], ['EINPROGRESS then success', 'dns-hook', 'no answer'])
+        self.assertEqual([r['fields']['peer'] for r in net], ['<host>', '<host>', '<ip#1>'])
+        self.assertAlmostEqual(net[-1]['fields']['seconds'], 20)
+        self.assertEqual(by('teardown')[0]['fields']['sockets'], [8, 9, 10])
+        self.assertEqual([r['fields'].get('flag') for r in by('rate')], [None, '', 'zero'])
+        self.assertTrue(by('rate')[-1]['fields']['reset'])
+        self.assertEqual(len(by('gpu')), 2)
+        self.assertEqual(len(by('exit')), 3)
+        errors = by('error')
+        self.assertTrue(any('<redacted>' in r['summary'] and r['fields']['count'] == 2 for r in errors))
+        self.assertFalse(any('EINPROGRESS' in r['summary'] for r in errors))
+        self.assertEqual(by('stat')[0]['fields']['count'], 207)
+        self.assertNotIn('ToyPilot', json.dumps(rows))
+        anchored = query('timeline', '--around', 'teardown', '±1', '--thread', 'worker', '--anchor', '0:23=00:00:01')
+        self.assertTrue(all(r['wall'][11:19] == '00:00:01' for r in anchored['results']))
+        self.assertEqual(anchored['header']['anchor'], 'override')
+        with closing(open_log()) as db:
+            self.assertEqual(
+                tuple(db.execute("SELECT tid,library,addr FROM raw WHERE library IS NOT NULL LIMIT 1").fetchone()),
+                ('0x1', 'libnet', 0x1008),
+            )
+            self.assertEqual(tuple(db.execute("SELECT tid FROM raw WHERE kind='SPU' LIMIT 1").fetchone()), ('8',))
+        self.assertEqual(parse('· 0:00:01 SYS: fine', 1).level, '·')
+
+    def test_perf_samples_and_ram_high(self):
+        log = self.path / 'perf.txt'
+        lines = ['Toy CPU | 8 Threads | 1.00 GiB RAM | TSC: 1GHz']
+        for second, ram in [(0, 500), (5, 600), (12, 980), (20, 990), (25, 900), (30, 1000)]:
+            lines.append(
+                f'·! 0:00:{second:02}.000000 {{Performance Sensor}} PERF: CPU Usage: Total: 12.5%, '
+                f'Cores: 1.0%, RAM Usage: {ram}MB (Peak: {ram}MB)'
+            )
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        header = query('log', 'index', str(log))['header']
+        self.assertEqual((header['ram_total_mb'], header['ram_peak_mb']), (1024, 1000))
+        self.assertEqual(query('rate')['results'], [])
+        rows = query('perf')['results']
+        # One sample per 10 s; ram-high at 95% of the PC's RAM, again only after it fell below 90%.
+        self.assertEqual([r['gtime'] for r in rows if r['type'] == 'perf'], [0, 12, 25])
+        self.assertEqual([r['gtime'] for r in rows if r['type'] == 'ram-high'], [12, 30])
+        self.assertEqual(rows[0]['summary'], 'CPU 12.5% (busiest core 1%)  RAM 500 MB (49% of 1024 MB)')
+
+    def test_perf_thins_long_sessions_but_keeps_ram_high_and_peak(self):
+        log = self.path / 'long-perf.txt'
+        lines = ['Toy CPU | 8 Threads | 1.00 GiB RAM | TSC: 1GHz']
+        for minute in range(15):
+            for second in range(0, 60, 10):
+                ram = 1000 if (minute, second) == (9, 10) else 500
+                lines.append(
+                    f'·! 0:{minute:02}:{second:02}.000000 {{Performance Sensor}} PERF: CPU Usage: Total: 12.5%, '
+                    f'Cores: 1.0%, RAM Usage: {ram}MB (Peak: {ram}MB)'
+                )
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        rows = query('perf')['results']
+        self.assertLessEqual(len(rows), 33)
+        self.assertIn(('ram-high', 550), [(r['type'], r['gtime']) for r in rows])
+        self.assertIn(('perf', 550), [(r['type'], r['gtime']) for r in rows])
+        self.assertEqual(len(query('perf', '--full')['results']), 91)
+
+    def test_omitted_frame_counter(self):
+        log = self.path / 'rates.txt'
+        lines = []
+        for time, count in [(10, 100), (20, None), (30, None), (40, 145), (50, 7)]:
+            lines.append(f'·! 0:00:{time:02d} {{PPU Syscall Usage Thread}} PPU: Usage')
+            lines.append('  ⁂ toy_syscall [2]')
+            if count is not None:
+                lines.append(f'  ⁂ sys_rsx_context_attribute [{count}]')
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        fields = [r['fields'] for r in query('rate')['results']]
+        self.assertEqual([r.get('frames') for r in fields], [None, 0, 0, 45, 7])
+        self.assertEqual([r.get('per_10s') for r in fields], [None, 0, 0, 45, 7])
+        self.assertEqual([r['flag'] for r in fields[1:3]], ['zero', 'zero'])
+        self.assertEqual([r.get('reset') for r in fields], [None, False, False, False, True])
+
+    def test_bursty_thread_silent_through_end(self):
+        log = self.path / 'quiet.txt'
+        lines = []
+        for thread, count in [('active', 20), ('sparse', 19), ('boot', 20)]:
+            for n in range(count):
+                sec = 2 if thread == 'boot' else n
+                lines.append(f'·W 0:00:{sec:02d}.{n:06d} {{PPU[0x1] Thread ({thread})}} TEST: sample')
+        lines.sort(key=lambda line: line.split()[1])
+        lines.extend(
+            [
+                '·! 0:00:25 {Performance Sensor} PERF: sample',
+                '·! 0:00:30 {PPU Syscall Usage Thread} PPU: Usage',
+                '·! 0:00:36 SYS: end',
+            ]
+        )
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        rows = query('quiet')['results']
+        self.assertEqual([r['thread'] for r in rows], ['active'])
+        self.assertTrue(rows[0]['fields']['through_end'])
+        self.assertEqual(rows[0]['fields']['end'], 36)
+
+    def test_loop_quiet_and_persistent_image_mapping(self):
+        log = self.path / 'toy.txt'
+        lines = ['Current Time: 2026-04-01T12:00:00', '·! 0:00:00 SYS: PPU-' + 'a' * 40]
+        for n in range(60):
+            t = f'0:00:{n:02}'
+            head = ' {PPU[0x1] Thread (toy) [HLE:0x4000, LR:0x10004]}'
+            lines += [
+                '·W ' + t + '.000001' + head + ' audio: open_port()',
+                '·W ' + t + '.000002' + head + ' audio: refresh()',
+            ]
+        lines.append('·! 0:01:11 {Performance Sensor} PERF: sample')
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        image = self.path / 'toy.bin'
+        image.write_bytes(fixture())
+        sha = build(image)
+        query('log', 'index', str(log), '--eboot', sha)
+        loops = query('loops')['results']
+        self.assertEqual(len(loops), 1)
+        row = loops[0]
+        self.assertEqual(row['after'], 'cellAudioPortOpen')
+        self.assertEqual(row['function'], '0x10000')
+        self.assertEqual(row['lr'], '0x10004')
+        self.assertEqual(row['fields']['count'], 60)
+        self.assertEqual({c['call']: c['count'] for c in row['fields']['calls']}, {'open_port': 60, 'refresh': 60})
+        quiet = query('quiet')['results'][0]
+        self.assertAlmostEqual(quiet['gtime'], 59.000002)
+        self.assertEqual(quiet['fields']['last_message'], 'refresh()')
+        # The summary names the last call and says quiet is not proof of a hang.
+        self.assertEqual(quiet['fields']['last_call'], 'refresh')
+        self.assertEqual(
+            quiet['summary'],
+            'thread went quiet through end of log after refresh (no more log lines; not proof it hung)',
+        )
+        with redirect_stdout(io.StringIO()) as out:
+            main(['timeline', '--type', 'raw'])
+        self.assertLessEqual(len(out.getvalue().splitlines()), 40)
+
+    def test_spu_stop_and_log_signature(self):
+        def write(name, ppu):
+            stop = '{RawSPU[0x0000000] Thread () [0x0aba4]} SPU: stop_and_signal(code=0x1300)'
+            lines = [
+                'Current Time: 2026-04-01T12:00:00',
+                '·! 0:00:00 SYS: PPU-' + ppu,
+                '·W 0:00:05.000001 ' + stop,
+                '·W 0:00:06.000001 ' + stop,
+                '·W 0:00:07.000001 {SPU[0x2000100] Thread (worker) [0x00200]} SPU: stop_and_signal(code=0x110)',
+                '·! 0:00:20 {Performance Sensor} PERF: sample',
+            ]
+            path = self.path / name
+            path.write_text('\n'.join(lines), encoding='utf-8')
+            query('log', 'index', str(path))
+
+        # The PPU hash of the game the signature was written for.
+        write('race.txt', 'be8c27615beccf058308e16989545a6357027934')
+        stops = query('timeline', '--type', 'spu-stop')['results']
+        self.assertEqual(
+            [(r['thread'], r['addr'], r['fields']['code'], r['fields']['count']) for r in stops],
+            [('RawSPU[0x0000000]', '0xaba4', '0x1300', 2), ('worker', '0x200', '0x110', 1)],
+        )
+        (match,) = query('timeline', '--type', 'match')['results']
+        self.assertEqual((match['gtime'], match['fields']['id']), (5.000001, 'blitz-spu0-spu1-race'))
+        self.assertIn('SPU0 wipe slots', match['fields']['workaround'])
+        summary = [r['type'] for r in query('log', 'summary')['results']]
+        self.assertIn('match', summary)
+        self.assertIn('spu-stop', summary)
+        # Another game with the same stop code and address is not matched.
+        write('other.txt', 'b' * 40)
+        self.assertEqual(len(query('timeline', '--type', 'spu-stop')['results']), 2)
+        self.assertEqual(query('timeline', '--type', 'match')['results'], [])
+
+    def test_log_signatures_use_patches_and_preceding_calls(self):
+        ppu = 'be8c27615beccf058308e16989545a6357027934'
+        stop = '·W 0:00:30.500000 {RawSPU[0x0000000] Thread () [0x0aba4]} SPU: stop_and_signal(code=0x1300)'
+        patch = (
+            "·S 0:00:01.000000 PAT: Applied patch (hash='PPU-"
+            + ppu
+            + "', description='SPU0 wipe slots at job end too', "
+            "author='fixture', patch_version='2.0', file_version='1.2') (<- 8)"
+        )
+        np_init = '·W 0:00:30.000000 {PPU[0x1000000] Thread (main_thread) [HLE:0x0155, LR:0x4863fc]} sceNp: sceNpInit(poolsize=0x20000)'
+
+        def matched(name, *lines):
+            path = self.path / name
+            body = ['Current Time: 2026-04-01T12:00:00', '·! 0:00:00 SYS: PPU-' + ppu, *lines]
+            path.write_text('\n'.join(body + ['·! 0:00:50 {Performance Sensor} PERF: sample']), encoding='utf-8')
+            index = query('log', 'index', str(path))
+            return index['header'].get('patches'), [
+                r['fields']['id'] for r in query('timeline', '--type', 'match')['results']
+            ]
+
+        self.assertEqual(matched('race.txt', stop), (None, ['blitz-spu0-spu1-race']))
+        self.assertEqual(
+            matched('patched.txt', patch, stop), (['SPU0 wipe slots at job end too'], ['blitz-spu0-stop-unexplained'])
+        )
+        # sceNpInit just before the stop explains it, with or without the patch.
+        self.assertEqual(matched('signin.txt', patch, np_init, stop)[1], ['blitz-np-init-stall'])
+        self.assertEqual(matched('signin-unpatched.txt', np_init, stop)[1], ['blitz-np-init-stall'])
+        # More than 2 s earlier it does not.
+        early = np_init.replace('0:00:30.000000', '0:00:20.000000')
+        self.assertEqual(matched('early.txt', early, stop)[1], ['blitz-spu0-spu1-race'])
+
+    def test_gpu_tdr_signature_needs_interpreter_drain_and_no_main_loop(self):
+        ppu = 'be8c27615beccf058308e16989545a6357027934'
+        interp, multi = 'Async Recompiler with Shader Interpreter', 'Async Recompiler (multi-threaded)'
+        drain, steady = (0, 600, 1200, 1800, 1900), (0, 600, 1200, 1800, 2400)
+        head = ' {PPU[0x1000000] Thread (main_thread) [HLE:0x4000, LR:0x421114]} cellAudio: cellAudioPortOpen()'
+        audio_loop = [f'·W 0:00:4{n // 10}.{n % 10}00000' + head for n in range(10, 100)]
+
+        def run(name, mode, counts, loop=()):
+            lines = ['Current Time: 2026-04-01T12:00:00', f'  Shader Mode: {mode}', '·! 0:00:00 SYS: PPU-' + ppu]
+            for second, count in zip((10, 20, 30, 40, 50), counts):
+                lines += [
+                    f'·! 0:00:{second} {{PPU Syscall Usage Thread}} PPU: Usage',
+                    f'  ⁂ sys_rsx_context_attribute [{count}]',
+                ]
+                if second == 40:
+                    lines += loop
+            lines += [
+                '·E 0:00:52.000000 {RSX [0x0000001]} RSX: Vulkan device lost, the renderer will be replaced (VK_ERROR_DEVICE_LOST)',
+                '·! 0:01:30 {Performance Sensor} PERF: sample',
+            ]
+            path = self.path / name
+            path.write_text('\n'.join(lines), encoding='utf-8')
+            query('log', 'index', str(path))
+            return [r['fields']['id'] for r in query('timeline', '--type', 'match')['results']]
+
+        self.assertEqual(run('tdr.txt', interp, drain), ['blitz-gpu-tdr-shader-interpreter'])
+        # Another shader mode, no frame drain, or a main_thread loop just before: not hang #2.
+        self.assertEqual(run('multi.txt', multi, drain), [])
+        self.assertEqual(run('steady.txt', interp, steady), [])
+        self.assertEqual(run('after-loop.txt', interp, drain, audio_loop), [])
+        self.assertEqual([r['thread'] for r in query('loops')['results']], ['main_thread'])
+
+    def test_gpu_drain_without_device_loss_and_patch_notes(self):
+        ppu = 'be8c27615beccf058308e16989545a6357027934'
+        fix = f"·S 0:00:00.276 PAT: Applied patch (hash='PPU-{ppu}', description='SPU0 wipe slots at job end too', author='Jonny')"
+        odd = f"·S 0:00:00.277 PAT: Applied patch (hash='PPU-{ppu}', description='Mystery patch', author='Someone')"
+        watchdog = f"·S 0:00:00.278 PAT: Applied patch (hash='PPU-{ppu}', description='SPU idle watchdog off (both loops)', author='Jonny')"
+        stop1300 = '·W 0:01:05.000000 {RawSPU[0x0000000] Thread () [0x0aba4]} SPU: stop_and_signal(code=0x1300)'
+        lost = '·E 0:01:25.000000 {RSX [0x0000001]} RSX: Vulkan device lost, the renderer will be replaced (VK_ERROR_DEVICE_LOST)'
+        frozen = (0, 600, 1200, 1800, 2400, 3000, 3100, 3100, 3100)  # 600 per 10 s, a drop to 100, then 0 to the end
+
+        def run(name, counts=frozen, extra=(), patches=(fix, odd)):
+            lines = ['Current Time: 2026-04-01T12:00:00', '  Shader Mode: Async Recompiler with Shader Interpreter']
+            lines += [*patches, '·! 0:00:00.300 SYS: PPU-' + ppu]
+            for second, count in zip(range(10, 100, 10), counts):
+                lines += [
+                    f'·! 0:{second // 60:02}:{second % 60:02} {{PPU Syscall Usage Thread}} PPU: Usage',
+                    f'  ⁂ sys_rsx_context_attribute [{count}]',
+                ]
+                lines += [line for after, line in extra if after == second]  # keep the log in time order
+            lines.append('·! 0:01:35 {Performance Sensor} PERF: sample')
+            path = self.path / name
+            path.write_text('\n'.join(lines), encoding='utf-8')
+            query('log', 'index', str(path))
+            return query('timeline', '--type', 'match')['results']
+
+        rows = run('drain.txt')
+        self.assertEqual([(r['fields']['id'], r['gtime']) for r in rows], [('blitz-gpu-drain-no-device-lost', 80)])
+        self.assertIn('the log ending before RPCS3 logged the device loss', rows[0]['summary'])
+        notes = [r['summary'] for r in query('timeline', '--type', 'patch')['results']]
+        self.assertEqual(len(notes), 2)
+        self.assertIn('fix for hang #1', notes[0])
+        self.assertIn('keep it on', notes[0])
+        self.assertEqual(notes[1], 'patch Mystery patch — no notes for this patch in patches.json')
+        # Frames come back, a device loss is logged, #1's stop, or the watchdog patch that hides #1: no label.
+        ids = lambda rows: [r['fields']['id'] for r in rows]  # noqa: E731
+        self.assertEqual(ids(run('recovered.txt', (*frozen[:-1], 3700))), [])
+        self.assertNotIn('blitz-gpu-drain-no-device-lost', ids(run('lost.txt', extra=((80, lost),))))
+        self.assertNotIn('blitz-gpu-drain-no-device-lost', ids(run('race.txt', extra=((60, stop1300),))))
+        self.assertEqual(ids(run('watchdog.txt', patches=(fix, watchdog))), [])
+
+    def test_files_movies_saves_and_read_bursts_for_any_game(self):
+        loader = '{PPU[0x1000002] Thread (Loader) [0x01652090]} sys_fs: '
+        pak = "'/dev_bdvd/PS3_GAME/USRDIR/data.pak', Mode: 0x0, Flags: 0x0"
+        movie = "'/dev_bdvd/PS3_GAME/USRDIR/movies/intro.usm', Mode: 0x0, Flags: 0x0"
+        lines = [
+            'Current Time: 2026-04-01T12:00:00',
+            f'·W 0:00:01.000000 {loader}sys_fs_open(): fd=3, Regular file, {pak}, Pos/Size: 0/1.000MB (0x0/0x100000), '
+            'Read/Written: 0/0 (0x0/0x0)',
+            f'·W 0:00:02.500000 {loader}sys_fs_close(fd=3): Regular file, {pak}, Pos/Size: 512.000KB/1.000MB '
+            '(0x80000/0x100000), Read/Written: 512.000KB/0 (0x80000/0x0)',
+            f'·W 0:00:03.000000 {loader}sys_fs_open(): fd=4, Regular file, {movie}, Pos/Size: 0/2.000MB (0x0/0x200000), '
+            'Read/Written: 0/0 (0x0/0x0)',
+            '·W 0:00:05.000000 {PPU[0x1000000] Thread (main_thread) [HLE:0x0155042c, LR:0x00518d08]} cellSaveData: '
+            'cellSaveDataAutoSave2(version=0, dirName=“GAME00001”, errDialog=2)',
+        ]
+        # sys_fs_read counts: +3, then +52 (a burst), then +30 over 20 s with a block missing (15 per 10 s: none).
+        for second, reads in [(10, 5), (20, 8), (30, 60), (50, 90)]:
+            lines += [f'·! 0:00:{second} {{PPU Syscall Usage Thread}} PPU: Usage', f'  ⁂ sys_fs_read [{reads}]']
+        lines.append('·! 0:00:55 {Performance Sensor} PERF: sample')
+        log = self.path / 'files.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        rows = [(r['type'], r['gtime'], r['summary'].split('  LR ')[0]) for r in query('files')['results']]
+        self.assertEqual(
+            rows,
+            [
+                ('file', 1, '/dev_bdvd/PS3_GAME/USRDIR/data.pak (1.0 MB), read 512.0 KB, open 1.5 s'),
+                ('movie', 3, '/dev_bdvd/PS3_GAME/USRDIR/movies/intro.usm (2.0 MB), still open at the end of the log'),
+                ('save', 5, 'cellSaveDataAutoSave2 GAME00001'),
+                ('reads', 30, '52 file reads in 10 s'),
+            ],
+        )
+
+    def test_faults_traced_to_unmapped_memory_and_rpcs3_warnings_for_any_game(self):
+        loader = '{PPU[0x1000002] Thread (Loader) [liblv2: 0x01316948]} '
+        rsx = '{RSX [0x02c417c]} '
+        lines = [
+            'Current Time: 2026-04-01T12:00:00',
+            f'·W 0:00:01.000000 {loader}sys_mmapper: sys_mmapper_allocate_shared_memory(ipc_key=0xffff000000000000, '
+            'size=0x100000, flags=0x400, mem_id=*0xd0040724)',
+            f'·W 0:00:01.000100 {loader}sys_mmapper: sys_mmapper_map_shared_memory(addr=0x30000000, mem_id=0x8001000, flags=0x40000)',
+            f'·W 0:00:01.000200 {loader}sys_rsx: sys_rsx_context_iomap(context_id=0x55555555, io=0x100000, ea=0x30000000, '
+            'size=0x100000, flags=0x0)',
+            # A second block that stays mapped, found by search_and_map.
+            f'·W 0:00:01.500000 {loader}sys_mmapper: sys_mmapper_allocate_shared_memory(ipc_key=0xffff000000000000, '
+            'size=0x10000, flags=0x200, mem_id=*0xd00409ec)',
+            f'·W 0:00:01.500100 {loader}sys_mmapper: sys_mmapper_search_and_map(start_addr=0x20000000, mem_id=0x8002000, '
+            'flags=0x40000, alloc_addr=*0x1340010)',
+            f'·! 0:00:01.500200 {loader}sys_mmapper: sys_mmapper_search_and_map(): Found 0x20010000 address',
+            f'·W 0:00:02.000000 {loader}sys_rsx: sys_rsx_context_iounmap(context_id=0x55555555, io=0x100000, size=0x100000)',
+            f'·W 0:00:02.000100 {loader}sys_mmapper: sys_mmapper_unmap_shared_memory(addr=0x30000000, mem_id=*0xd00403d0)',
+            f'·W 0:00:02.000200 {loader}sys_mmapper: sys_mmapper_free_shared_memory(mem_id=0x8001000)',
+            f'·W 0:00:03.000000 {rsx}RSX: ROP reads from h0 without writing to it. Final value will be gathered.',
+            f'·W 0:00:04.000000 {rsx}RSX: [PERFORMANCE WARNING] Invalidated resource pool has exceeded the desired limit. '
+            'A trim will now be attempted. Current=257, Limit=256',
+            f'·E 0:00:04.500000 {rsx}VM: Access violation reading location 0x20010040 (unmapped memory)',
+            f'·F 0:00:05.000000 {rsx}VM: Access violation reading location 0x30004000 (unmapped memory)',
+            f'·W 0:00:05.030000 {rsx}SYS: Emulation has been frozen! You can either use debugger tools to inspect '
+            'current emulation state or terminate it.',
+            '·! 0:00:09 {Performance Sensor} PERF: sample',
+        ]
+        log = self.path / 'mem.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        rows = [(r['type'], r['gtime'], r['summary']) for r in query('mem')['results']]
+        self.assertEqual(
+            rows,
+            [
+                (
+                    'mem',
+                    4.5,
+                    '0x20010040 was in shared memory 0x20010000-0x2001ffff (64.0 KB) mapped at 0:01.500 (line 7) by Loader, still mapped',
+                ),
+                (
+                    'mem',
+                    5,
+                    '0x30004000 was in shared memory 0x30000000-0x300fffff (1.0 MB) unmapped at 0:02.000 (line 9) by Loader, '
+                    '3.0 s before (mapped 0:01.000, line 3); in RSX I/O map 0x30000000-0x300fffff unmapped at 0:02.000 (line 8) '
+                    'by Loader, 3.0 s before (mapped 0:01.000, line 4)',
+                ),
+                (
+                    'frozen',
+                    5.03,
+                    'RPCS3 stopped emulation itself, 0.030 s after a fatal error on RSX: '
+                    'Access violation reading location 0x30004000 (unmapped memory)',
+                ),
+            ],
+        )
+        trace = query('mem', '--addr', '0x300ff000')['results']
+        self.assertEqual(
+            [(r['type'], r['gtime'], r['summary']) for r in trace if r['type'] in ('map', 'unmap')],
+            [
+                ('map', 1.0001, 'shared memory 0x30000000-0x300fffff (1024 KB, mem_id 0x8001000) mapped'),
+                ('map', 1.0002, 'RSX I/O mapping of 0x30000000-0x300fffff (io 0x100000) mapped'),
+                ('unmap', 2, 'RSX I/O mapping of 0x30000000-0x300fffff (io 0x100000) removed'),
+                ('unmap', 2.0001, 'shared memory 0x30000000-0x300fffff (1024 KB, mem_id 0x8001000) removed'),
+            ],
+        )
+        warns = [(r['gtime'], r['summary'][:40]) for r in query('timeline', '--type', 'warn')['results']]
+        self.assertEqual(warns, [(4, '[PERFORMANCE WARNING] Invalidated resour')])
+        # Text output cites the source log line (as grep -n counts it) of each event.
+        with redirect_stdout(io.StringIO()) as out:
+            main(['mem', '--addr', '0x300ff000'])
+        text = out.getvalue().splitlines()
+        self.assertTrue(text[1].endswith('[line 3]') and text[2].endswith('[line 4]'), text[1:3])
+        self.assertTrue(any(t.startswith('0:05.000') and t.endswith('[line 14]') for t in text), text)
+        self.assertEqual(lines[13].split(' {')[0], '·F 0:00:05.000000')
+
+    def test_silent_hang_syscall_stops_unknown_frames_console_and_pinned_cores(self):
+        main = '{PPU[0x1000000] Thread (main_thread) [0x00b34804]} '
+        voice = '{PPU[0x100002a] Thread (multi_voice thread) [0x00b34804]} '
+        lines = ['Current Time: 2026-04-01T12:00:00']
+        totals = dict.fromkeys(('sys_gpio_set', '_sys_lwcond_signal', 'sys_mutex_lock', 'sys_event_queue_receive'), 0)
+        for block in range(1, 10):
+            # The game runs until 0:55: sys_gpio_set and lwcond signals stop then and never return,
+            # sys_event_queue_receive falls to a trickle and sys_mutex_lock keeps its pace.
+            add = {'sys_mutex_lock': 5000, 'sys_event_queue_receive': 15000 if block <= 6 else 1000}
+            if block <= 6:
+                add.update(sys_gpio_set=300, _sys_lwcond_signal=5000)
+            if block in (2, 5):
+                add['sys_rsx_context_attribute'] = 2  # called now and then, not once per frame
+            lines.append(
+                f'·! 0:{block * 10 // 60:02}:{block * 10 % 60:02}.000000 {{PPU Syscall Usage Thread}} PPU: PPU Syscall Usage Stats:'
+            )
+            for name, n in add.items():
+                totals[name] = totals.get(name, 0) + n
+                lines.append(f'\t⁂ {name} [{totals[name]}]')
+        lines += [
+            f'·! 0:00:20.000000 {main}sys_tty: sys_tty_write(): “Avg. FPS below 1 (E=1152 ms) frame #4007.“ << endl',
+            f'·! 0:00:21.000000 {main}sys_tty: sys_tty_write(): “Avg. FPS below 1 (E=1212 ms) frame #4010.“ << endl',
+            f'·! 0:00:45.000000 {main}sys_tty: sys_tty_write(): “Avg. FPS below 1 (E=900 ms) frame #5000.“ << endl',
+            '·! 0:01:05.000000 {Performance Sensor} PERF: CPU Usage: Total: 24.3%, Cores: 100.0%, 3.1%, 93.7%, 0.0%, '
+            'RAM Usage: 18121MB (Peak: 20667MB)',
+        ]
+        lines += [
+            f'·! 0:00:{30 + i * 0.3:09.6f} {voice}sys_tty: sys_tty_write(): “Problem creating headset device.“ << endl'
+            for i in range(50)
+        ]
+        # Sort by time, keeping each usage list's count lines (no prefix) after their header.
+        groups = []
+        for s in lines[1:]:
+            if s.startswith('·'):
+                groups.append([s])
+            else:
+                groups[-1].append(s)
+        lines = lines[:1] + [s for g in sorted(groups, key=lambda g: g[0][3:18]) for s in g]
+        log = self.path / 'hang.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        summary = query('log', 'summary')
+        self.assertTrue(summary['header']['frames_per_interval'].startswith('unknown: sys_rsx_context_attribute'))
+        rates = [r for r in query('rate')['results'] if r['type'] == 'rate' and r['summary'] != 'baseline']
+        self.assertTrue(rates and all(r['summary'].startswith('frames unknown / 10.00s') for r in rates))
+        self.assertFalse(any(r['fields']['flag'] == 'zero' for r in rates))
+        usage = [r for r in query('quiet')['results'] if r['type'] == 'usage']
+        self.assertEqual(len(usage), 1)
+        self.assertEqual(usage[0]['gtime'], 60)
+        self.assertEqual(
+            usage[0]['summary'],
+            'Between 0:50.000 and 1:00.000 these calls stopped and never came back (rate before): '
+            '_sys_lwcond_signal (500/s), sys_gpio_set (30/s); fell: sys_event_queue_receive 1500/s to 100/s; '
+            'kept their pace: sys_mutex_lock (500/s)',
+        )
+        tty = [(r['gtime'], r['summary'], r['fields']['count']) for r in query('timeline', '--type', 'tty')['results']]
+        self.assertEqual(
+            tty,
+            [
+                (20, 'Avg. FPS below 1 (E=1152 ms) frame #4007.', 2),
+                (30, 'Problem creating headset device.', 50),
+                (45, 'Avg. FPS below 1 (E=900 ms) frame #5000.', 1),
+            ],
+        )
+        perf = query('perf')['results'][0]
+        self.assertEqual(perf['fields']['pinned'], 2)
+        self.assertIn('(2 of 4 cores at 90% or more: 100%, 93.7%)', perf['summary'])
+
+    def test_header_game_and_settings_and_crash_state_at_a_fatal_error(self):
+        main = '{PPU[0x1000000] Thread (main_thread) [0x0061c00c]} '
+        rsx = '{RSX [0x02c417c]} '
+        ppu_context = [
+            "PPU[0x1000000] main_thread's thread context:",
+            'PPU[0x1000000]; State: 0x4[w]',
+            'In function: sys_timer_usleep',
+            '',
+            'Call stack:',
+            '=========',
+            '0x00815658 (0x0) called',
+            '> from 0x00821af0 (sp=0xd00405b0)',
+            '',
+        ]
+        lines = [
+            'Current Time: 2026-04-01T12:00:00',
+            'Video:',
+            '  Renderer: Vulkan',
+            '  Write Color Buffers: true',
+            '  Strict Texture Flushing: false',
+            'Audio:',
+            '  Renderer: Cubeb',
+            '·! 0:00:00.400000 SYS: Title: Some Game',
+            '·! 0:00:00.400001 SYS: Serial: BLUS00001',
+            '·! 0:00:00.400002 SYS: Applying database config',
+            # RPCS3 also writes main_thread's context at boot; no fatal error follows, so it is not crash state.
+            f'·! 0:00:04.000000 {main}PPU: ',
+            *ppu_context,
+            f'·! 0:00:04.100000 {main}sys_tty: tick',
+            f'·! 0:00:09.000000 {rsx}VM: ',
+            *ppu_context,
+            "rsx::thread's thread context:",
+            'RSX[0x55555555]; State: 0x4[w]',
+            'Call stack:',
+            '=========',
+            '0x002c4114 (0x0) called',
+            '[002c4104] ( )    NV406E semaphore: acquire: 0x3',
+            '[002c417c] ( )    Texture 0: false, Min/Max LOD: 0/15',
+            '[002c4184] ( )    NV4097_SET_TEXTURE_FILTER: 0x01012000',
+            "rsx::thread's thread context:",
+            'FIFO: EXEC=0x2c4114, GET=0x02c417c, PUT=0x02c417c, REF=0x0000000b',
+            f'·F 0:00:09.000100 {rsx}VM: Access violation reading location 0x727af000 (unmapped memory)',
+            '·! 0:00:12 {Performance Sensor} PERF: sample',
+        ]
+        log = self.path / 'context.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        header = query('log', 'summary')['header']
+        self.assertEqual(
+            {
+                k: header.get(k)
+                for k in ('title', 'serial', 'Renderer', 'Write Color Buffers', 'Strict Texture Flushing')
+            },
+            {
+                'title': 'Some Game',
+                'serial': 'BLUS00001',
+                'Renderer': 'Vulkan',
+                'Write Color Buffers': 'true',
+                'Strict Texture Flushing': 'false',
+            },
+        )
+        self.assertIn('applied', header['database_config'])
+        rows = [
+            (r['type'], r['gtime'], r['thread'], r['summary'])
+            for r in query('mem')['results']
+            if r['type'] == 'context'
+        ]
+        self.assertEqual(
+            rows,
+            [
+                (
+                    'context',
+                    9,
+                    'main_thread',
+                    'main_thread at the fatal error (RSX): state 0x4[w]; in sys_timer_usleep; call stack 0x815658 < 0x821af0',
+                ),
+                (
+                    'context',
+                    9,
+                    'RSX',
+                    'RSX at the fatal error (RSX): state 0x4[w]; FIFO EXEC=0x2c4114, GET=0x02c417c, PUT=0x02c417c, '
+                    'REF=0x0000000b; last commands: [002c4104] NV406E semaphore: acquire: 0x3 | '
+                    '[002c417c] Texture 0: false, Min/Max LOD: 0/15',
+                ),
+            ],
+        )
+
+    def test_cellaudio_loop_signature_is_main_thread_only_and_shows_ppu_threads(self):
+        ppu = 'be8c27615beccf058308e16989545a6357027934'
+
+        def run(name, thread, threads, after=()):
+            head = f' {{PPU[0x1000000] Thread ({thread}) [HLE:0x4000, LR:0x421114]}} cellAudio: cellAudioPortOpen()'
+            lines = ['Current Time: 2026-04-01T12:00:00', f'  PPU Threads: {threads}', '·! 0:00:00 SYS: PPU-' + ppu]
+            # 20 s of the loop (3+ five-second slices, so a later silence counts as quiet).
+            lines += [f'·W 0:00:{10 + n // 5:02}.{(n % 5) * 2}00000' + head for n in range(100)]
+            lines += after
+            lines.append('·! 0:00:50 {Performance Sensor} PERF: sample')
+            path = self.path / name
+            path.write_text('\n'.join(lines), encoding='utf-8')
+            query('log', 'index', str(path))
+            return query('timeline', '--type', 'match')['results']
+
+        rows = run('main.txt', 'main_thread', 3)
+        self.assertEqual([r['fields']['id'] for r in rows], ['blitz-cellaudio-port-loop'])
+        self.assertEqual(rows[0]['fields']['settings'], {'PPU Threads': '3'})
+        self.assertTrue(rows[0]['summary'].endswith('[PPU Threads: 3]'))
+        self.assertIn('cannot prove', rows[0]['summary'])
+        self.assertEqual(run('other.txt', 'worker', 2), [])
+        # The loop ended but main_thread kept logging: a normal lobby, not a freeze.
+        busy = [
+            f'·W 0:00:{s}.000000 {{PPU[0x1000000] Thread (main_thread) [HLE:0x4000, LR:0x10]}} sys: tick()'
+            for s in (32, 36, 40, 44, 48)
+        ]
+        self.assertEqual(run('busy.txt', 'main_thread', 3, busy), [])

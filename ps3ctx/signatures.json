@@ -1,0 +1,120 @@
+[
+  {
+    "id": "rpcs3-cellaudio-ppu-slot-deadlock",
+    "match": {
+      "all": [
+        {"state": "parked", "ppu": true, "frames_include": ["cellAudioPortOpen", "allocate_port"]},
+        {"state": "lock-wait", "ppu": true, "frames_include": ["lock_audio"]}
+      ]
+    },
+    "meaning": "Audio mutex held by a parked PPU thread while another PPU thread waits for it and keeps its slot",
+    "workaround": "PPU Threads: 3 (both PCs)",
+    "fix": "RPCS3 source change, option B",
+    "see": "handoffs/matchmaking-test.md (Dec 6, 6:40 p.m., R9)"
+  },
+  {
+    "id": "blitz-np-init-stall",
+    "log": {"ppu": "be8c27615beccf058308e16989545a6357027934", "event": "spu-stop", "fields": {"code": "0x1300", "pc": "0xaba4"}, "after_call": {"text": "sceNpInit(", "seconds": 2}},
+    "meaning": "Raw SPU0 STOP 0x1300 at 0xaba4 within 2 s of sceNpInit: main_thread stalled in sceNpInit (RPCS3 RPCN signaling ping) and SPU0 wait ran out",
+    "workaround": "RPCS3 build with the 25 ms RPCN signaling poll",
+    "fix": "the same build change; the SPU0 patch does not help here",
+    "see": "handoffs/freeze-handoff-2026-12-06.md (online black screen row)"
+  },
+  {
+    "id": "blitz-spu0-spu1-race",
+    "log": {"ppu": "be8c27615beccf058308e16989545a6357027934", "event": "spu-stop", "fields": {"code": "0x1300", "pc": "0xaba4"}, "patch": {"name": "SPU0 wipe slots at job end too", "applied": false}},
+    "meaning": "Raw SPU0 stopped with code 0x1300 at 0xaba4 and the SPU0 patch is not applied: the SPU0/SPU1 job-slot race; the game then waits forever",
+    "workaround": "PPU patch \"SPU0 wipe slots at job end too\"",
+    "fix": "the same patch (it clears SPU0's job slots at job end)",
+    "see": "handoffs/freeze-handoff-2026-12-06.md (#1)"
+  },
+  {
+    "id": "blitz-spu0-stop-unexplained",
+    "log": {"ppu": "be8c27615beccf058308e16989545a6357027934", "event": "spu-stop", "fields": {"code": "0x1300", "pc": "0xaba4"}, "patch": {"name": "SPU0 wipe slots at job end too", "applied": true}},
+    "meaning": "Raw SPU0 STOP 0x1300 at 0xaba4 although the SPU0 patch is applied and no sceNpInit just before: no known cause fits; something stalled the SPU0 feeder",
+    "workaround": "none known",
+    "fix": "unknown; capture a stack dump (stuck --pid) while it is frozen",
+    "see": "handoffs/freeze-handoff-2026-12-06.md"
+  },
+  {
+    "id": "blitz-gpu-tdr-shader-interpreter",
+    "log": {"ppu": "be8c27615beccf058308e16989545a6357027934", "event": "gpu", "fields": {"what": "device-lost"}, "settings": {"Shader Mode": "Async Recompiler with Shader Interpreter"}, "after_event": {"type": "rate", "fields": {"flag": "drop"}, "seconds": 40}, "not_after_event": {"type": "loop", "thread": "main_thread", "seconds": 60}},
+    "meaning": "Vulkan device lost after the frame rate drained, with Shader Mode Async Recompiler with Shader Interpreter and no main_thread loop just before: hang #2, a GPU driver timeout (TDR). SPU stops or blocked SPUs before it are a side effect",
+    "workaround": "Shader Mode \"Async Recompiler (multi-threaded)\"",
+    "fix": "the same setting (3 of 3 launches clean on Dec 6; characters flicker while shaders compile)",
+    "see": "handoffs/freeze-handoff-2026-12-06.md (#2)"
+  },
+  {
+    "id": "blitz-gpu-drain-no-device-lost",
+    "log": {
+      "ppu": "be8c27615beccf058308e16989545a6357027934",
+      "patch": {
+        "name": "SPU idle watchdog off (both loops)",
+        "applied": false
+      },
+      "event": "rate",
+      "fields": {
+        "flag": "zero"
+      },
+      "settings": {
+        "Shader Mode": "Async Recompiler with Shader Interpreter"
+      },
+      "after_event": {
+        "type": "rate",
+        "fields": {
+          "flag": "drop"
+        },
+        "seconds": 15
+      },
+      "stays_to_end": {
+        "type": "rate",
+        "fields": {
+          "flag": "zero"
+        }
+      },
+      "not_in_log": {
+        "type": "gpu",
+        "fields": {
+          "what": "device-lost"
+        }
+      },
+      "not_after_event": [
+        {
+          "type": "loop",
+          "thread": "main_thread",
+          "fields": {
+            "call": "cellAudioPortOpen"
+          },
+          "seconds": 60
+        },
+        {
+          "type": "spu-stop",
+          "fields": {
+            "code": "0x1300"
+          },
+          "seconds": 60
+        },
+        {
+          "type": "spu-stop",
+          "fields": {
+            "pc": "0xaba4"
+          },
+          "seconds": 60
+        }
+      ]
+    },
+    "meaning": "Frames drained, then stayed at 0 to the end of the log, with Shader Mode Async Recompiler with Shader Interpreter, no device loss anywhere in the log, no SPU STOP 0x1300 and no stop in SPU0's 0xaba4 loop (#1), and no main_thread audio loop: most likely hang #2, a GPU driver timeout, with the log ending before RPCS3 logged the device loss. Raw SPU stops around it (for example at 0x75c4) are SPUs waiting, a side effect. Check perf for ram-high just before: RAM at the PC's limit came before all three #2 freezes on Dec 6 (a lead, not proof). Not proven without a device loss or a dump",
+    "workaround": "Shader Mode \"Async Recompiler (multi-threaded)\"",
+    "fix": "the same setting (3 of 3 launches clean on Dec 6; characters flicker while shaders compile)",
+    "see": "handoffs/freeze-handoff-2026-12-06.md (#2)"
+  },
+  {
+    "id": "blitz-cellaudio-port-loop",
+    "log": {"ppu": "be8c27615beccf058308e16989545a6357027934", "event": "loop", "thread": "main_thread", "fields": {"call": "cellAudioPortOpen"}, "then_event": {"type": "quiet", "fields": {"through_end": true}, "seconds": 1}},
+    "meaning": "main_thread was repeating cellAudioPortOpen and logged nothing more after the loop ended: the run-up to the RPCS3 deadlock between the cellAudio lock and the PPU thread scheduler. The log alone cannot prove which lock is held: capture a stack dump while it is frozen (the stuck tool, or cdb). Network errors around it and a Vulkan device loss after it are not the cause",
+    "show_settings": ["PPU Threads"],
+    "workaround": "PPU Threads: 3 if it is lower (on Dec 6 it still recurred once with 3, at 9:04 p.m.)",
+    "fix": "RPCS3 source change, option B",
+    "see": "handoffs/matchmaking-test.md (Dec 6, 6:40 p.m., R9)"
+  }
+]

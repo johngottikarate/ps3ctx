@@ -1,0 +1,946 @@
+"""Stateful detectors. Each derived row retains the source line for verification."""
+
+from collections import Counter, defaultdict, deque, OrderedDict
+from datetime import datetime, timedelta
+import json
+from pathlib import Path
+import re
+from statistics import median
+from types import SimpleNamespace
+
+NOISE = re.compile(
+    '|'.join('(?:' + s + ')' for s in Path(__file__).with_name('log-noise.txt').read_text().splitlines() if s), re.I
+)
+CALL = re.compile(r"^([A-Za-z_]\w*)\([^)]*\)(?!:)")
+SOCKET = re.compile(r'sys_net_bnet_(\w+)\(s=(\d+)')
+ATTEMPT = re.compile(r'\[Native\] Attempting to connect on (.+):(\d+)')
+FAIL = re.compile(r'(?:CELL_|SYS_NET_)?(E[A-Z0-9_]{2,})\b')
+STOP = re.compile(r'stop_and_signal\(code=(0x[0-9a-fA-F]+)\)')
+PERF = re.compile(r'CPU Usage: Total: ([\d.]+)%.*RAM Usage: (\d+)MB')
+PERF_EVERY = 10  # seconds between kept perf samples
+CORES = re.compile(r'Cores: ([\d.%, ]+?)(?:,? RAM|$)')
+PINNED = 90  # per-core CPU % that counts as a core kept busy
+# The game's own console output (sys_tty_write), collapsed into bursts of the same message.
+TTY = re.compile(r'^sys_tty_write\(\): [\u201c\u201d"](.*?)[\u201c\u201d"]?(?: << endl)?\s*$')
+TTY_GAP = 5  # seconds of silence that end a burst of one message
+TTY_EVENTS = 500  # cap per log; the rest are counted, not stored
+# sys_rsx_context_attribute counts frames only in games that flip through it: below this many per 10 s
+# in every interval, the count says nothing about frames.
+FRAME_TRUST = 30
+# A hang in the syscall stats: calls that ran at least STOP_RATE per second just before, then not once
+# through the end of the log (at least STOP_AFTER usage intervals).
+STOP_RATE, STOP_AFTER = 1.0, 2
+# RPCS3's own file-system and save-data logging, the same for every game.
+FS_OPEN = re.compile(r"sys_fs_open\(\): fd=(\d+), [^,]+, '([^']*)'.*?Pos/Size: [^(]*\(0x[0-9a-f]+/0x([0-9a-f]+)\)")
+FS_CLOSE = re.compile(
+    r"sys_fs_close\(fd=(\d+)\): [^,]+, '([^']*)'.*?Read/Written: [^(]*\(0x([0-9a-f]+)/0x([0-9a-f]+)\)"
+)
+SAVE = re.compile(r'\s*(cellSaveData\w+)\((?:.*?dirName=[\u201c"]([^\u201d"]*))?')
+MOVIE_EXT = ('.sfd', '.usm', '.pam', '.pamf', '.bik', '.mp4', '.m2v', '.avi')  # common PS3 video containers
+READ_BURST = 20  # sys_fs_read calls per 10 s that count as a burst
+RAM_HIGH, RAM_CLEAR = 0.95, 0.90  # share of the PC's RAM that raises and re-arms ram-high
+SIGNATURES = Path(__file__).with_name('signatures.json')
+PATCH_NOTES = Path(__file__).with_name('patches.json')
+PATCH_LINE = re.compile(r"Applied patch \(hash='(?:[A-Z]+-)?([^']*)', description='([^']*)'")
+# RPCS3's own warnings about the emulator (not syscall traces), and its notice that it stopped emulation.
+WARN_CHANNELS = {'RSX', 'SYS', 'VK', 'GL', 'sys_rsx'}
+WARN_NOISE = re.compile(r'ROP reads from|NOPed out due to empty regions|\(\): Mapped address')
+FROZEN = 'Emulation has been frozen'
+# Guest memory the game mapped and unmapped, from RPCS3's syscall logging (the same for every game).
+HEX = r'(0x[0-9a-fA-F]+)'
+SHM_ALLOC = re.compile(r'^sys_mmapper_allocate_shared_memory\w*\(.*?\bsize=' + HEX)
+SHM_MAP = re.compile(r'^sys_mmapper_map_shared_memory\(addr=' + HEX + ', mem_id=' + HEX)
+SHM_SEARCH = re.compile(r'^sys_mmapper_search_and_map\(start_addr=0x[0-9a-fA-F]+, mem_id=' + HEX)
+SHM_FOUND = re.compile(r'^sys_mmapper_search_and_map\(\): Found ' + HEX + ' address')
+SHM_UNMAP = re.compile(r'^sys_mmapper_unmap_shared_memory\(addr=' + HEX)
+IO_MAP = re.compile(r'^sys_rsx_context_iomap\(context_id=0x[0-9a-fA-F]+, io=' + HEX + ', ea=' + HEX + ', size=' + HEX)
+IO_UNMAP = re.compile(r'^sys_rsx_context_iounmap\(context_id=0x[0-9a-fA-F]+, io=' + HEX + ', size=' + HEX)
+FAULT = re.compile(r'Access violation (reading|writing) location ' + HEX)
+# Thread contexts RPCS3 writes (without a log prefix) when a thread hits a fatal error.
+CONTEXT_LINES = 5000
+CONTEXT_HEAD = re.compile(r"^(.+)'s thread context:$")
+STACK_FRAME = re.compile(r'^(?:> from )?(0x[0-9a-fA-F]+) \((?:0x[0-9a-fA-F]+\) called|sp=)')
+FIFO_CMD = re.compile(r'^\[([0-9a-fA-F]{8})\] \([^)]*\)\s+(.+)$')
+MAPS_SCHEMA = """CREATE TABLE IF NOT EXISTS maps(kind TEXT,base INTEGER,size INTEGER,start REAL,start_line INTEGER,
+ thread TEXT,end REAL,end_line INTEGER,end_thread TEXT,mem_id TEXT,io INTEGER)"""
+
+
+def human(n):
+    for unit in ('B', 'KB', 'MB', 'GB'):
+        if n < 1024 or unit == 'GB':
+            return f'{n:.0f} {unit}' if unit == 'B' else f'{n:.1f} {unit}'
+        n /= 1024
+
+
+def stamp(t):
+    ms = round(t * 1000)
+    return f'{ms // 60000}:{ms // 1000 % 60:02}.{ms % 1000:03}'
+
+
+class Detector:
+    def __init__(self, db, facts):
+        self.db, self.facts = db, facts
+        self.activity = {}
+        self.alphabet = defaultdict(OrderedDict)
+        self.runs = defaultdict(dict)
+        self.call_counts = defaultdict(Counter)
+        self.dns = {}
+        self.sockets = {}
+        self.operation = {}
+        self.bursts = {}
+        self.errors = {}
+        self.stops = {}
+        self.perf_at = None
+        self.open_files = {}
+        self.ram_high = False
+        self.sample = None
+        self.history = deque()
+        self.last_other = {}
+        self.warns = {}
+        self.last_fatal = None
+        self.traced = 0  # access violations traced to a mapping (capped: some logs repeat them thousands of times)
+        self.mem_size, self.pending_alloc, self.searching = {}, {}, {}
+        self.shared, self.io = {}, {}
+        self.maps = []
+        db.execute(MAPS_SCHEMA)
+        self.last_row, self.block, self.block_from = None, [], None
+        self.tty, self.tty_kept, self.tty_dropped = {}, 0, 0
+
+    def emit(self, kind, row, summary, **fields):
+        wall = self.facts.get('start')
+        if wall:
+            wall = (datetime.fromisoformat(wall) + timedelta(seconds=row.gtime)).isoformat(timespec='milliseconds')
+        self.db.execute(
+            'INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
+            (
+                kind,
+                row.gtime,
+                wall,
+                row.thread,
+                row.lr,
+                row.addr,
+                summary,
+                json.dumps(fields, separators=(',', ':')),
+                row.line,
+            ),
+        )
+
+    def rate(self, row, count):
+        if self.sample is None:
+            self.sample = count or 0, row.gtime
+            self.emit('rate', row, 'baseline', baseline=True, counter=count)
+            return
+        previous, when = self.sample
+        current = previous if count is None else count
+        self.sample = current, row.gtime
+        reset = current < previous
+        frames = current if reset else current - previous
+        elapsed = row.gtime - when
+        normalized = round(frames * 10 / elapsed, 1) if elapsed > 0 else None
+        while self.history and self.history[0][0] < row.gtime - 60.5:
+            self.history.popleft()
+        flag = 'zero' if frames == 0 else ''
+        if not flag and normalized is not None and self.history and normalized < median(v for _, v in self.history) / 2:
+            flag = 'drop'
+        if normalized is not None:
+            self.history.append((row.gtime, normalized))
+        self.emit(
+            'rate',
+            row,
+            f'{frames} frames / {elapsed:.2f}s {flag}'.rstrip(),
+            frames=frames,
+            elapsed=round(elapsed, 3),
+            per_10s=normalized,
+            reset=reset,
+            flag=flag,
+        )
+
+    def file(self, opened, end, read=None, written=None):
+        """A file the game opened, as one event at the open: movies get their own type."""
+        row, path, size = opened
+        parts = [f'{path} ({human(size)})']
+        if read:
+            parts.append(f'read {human(read)}')
+        if written:
+            parts.append(f'wrote {human(written)}')
+        parts.append(f'open {end - row.gtime:.1f} s' if end is not None else 'still open at the end of the log')
+        kind = 'movie' if path.lower().endswith(MOVIE_EXT) else 'file'
+        self.emit(kind, row, ', '.join(parts), path=path, size=size, read=read, written=written, end=end)
+
+    def read_bursts(self):
+        """Intervals with many sys_fs_read calls, from the syscall-stat counters (reads themselves are not logged)."""
+        previous = None
+        sql = "SELECT line,gtime,count FROM counts WHERE syscall='sys_fs_read' ORDER BY gtime,line"
+        for line, gtime, count in list(self.db.execute(sql)):
+            if previous:
+                reads = count if count < previous[1] else count - previous[1]
+                seconds = round(gtime - previous[0], 1)
+                # A stat block can be missing when nothing was read, so judge the rate per 10 s.
+                if seconds > 0 and reads * 10 / seconds >= READ_BURST:
+                    row = SimpleNamespace(gtime=gtime, thread='PPU Syscall Usage Thread', lr=None, addr=None, line=line)
+                    self.emit('reads', row, f'{reads} file reads in {seconds:g} s', reads=reads, seconds=seconds)
+            previous = gtime, count
+
+    def patch(self, row, digest, name):
+        """An applied game patch, with what it is for when patches.json knows it."""
+        notes = json.loads(PATCH_NOTES.read_text(encoding='utf-8'))
+        note = next((n for n in notes if n['name'] == name and n.get('ppu', digest) == digest), None)
+        if note:
+            self.emit(
+                'patch',
+                row,
+                f"patch {name} \u2014 {note['what']} | {note['status']}",
+                name=name,
+                **{k: v for k, v in note.items() if k != 'name'},
+            )
+        else:
+            self.emit('patch', row, f'patch {name} \u2014 no notes for this patch in patches.json', name=name)
+
+    def perf(self, row, cpu, ram, cores=()):
+        """RPCS3's Performance Sensor samples: keep one per PERF_EVERY seconds and flag RAM near the PC's total."""
+        total = self.facts.get('ram_total_mb')
+        share = round(ram / total, 3) if total else None
+        self.facts['ram_peak_mb'] = max(ram, self.facts.get('ram_peak_mb', 0))
+        if share is not None and share >= RAM_HIGH and not self.ram_high:
+            self.ram_high = True
+            self.emit(
+                'ram-high',
+                row,
+                f'RAM {ram} MB of {total} MB ({share:.0%}) in use',
+                ram_mb=ram,
+                total_mb=total,
+                share=share,
+            )
+        elif share is not None and share < RAM_CLEAR:
+            self.ram_high = False
+        if self.perf_at is None or row.gtime - self.perf_at >= PERF_EVERY:
+            self.perf_at = row.gtime
+            busy = sorted(cores, reverse=True)
+            pinned = [c for c in busy if c >= PINNED]
+            if pinned:
+                load = (
+                    f' ({len(pinned)} of {len(busy)} cores at {PINNED}% or more: '
+                    + ', '.join(f'{c:g}%' for c in pinned[:4])
+                    + ')'
+                )
+            elif busy:
+                load = f' (busiest core {busy[0]:g}%)'
+            else:
+                load = ''
+            text = f'CPU {cpu:g}%{load}  RAM {ram} MB' + (f' ({share:.0%} of {total} MB)' if share is not None else '')
+            self.emit('perf', row, text, cpu=cpu, ram_mb=ram, share=share, cores=busy[:8], pinned=len(pinned))
+
+    def loop(self, row, identity, name):
+        key = (row.channel, name, row.lr)
+        recent, runs = self.alphabet[identity], self.runs[identity]
+        others = set()
+        if key in recent:
+            for k in reversed(recent):
+                if k == key:
+                    break
+                others.add(k)
+        run = runs.get(key)
+        if run and len(run[3] | others) > 24:
+            self.end_loop(key, run)
+            run = None
+        totals = self.call_counts[identity]
+        if run is None:
+            run = runs[key] = [row, row, 0, set(), dict(totals), {}]
+        totals[key] += 1
+        run[1] = row
+        run[2] += 1
+        run[3].update(others)
+        run[5] = {k: totals[k] - run[4].get(k, 0) for k in run[3] | {key}}
+        recent[key] = True
+        recent.move_to_end(key)
+        if len(recent) > 32:
+            old, _ = recent.popitem(last=False)
+            self.end_loop(old, runs.pop(old))
+
+    def end_loop(self, key, run):
+        start, end, count, vocab, _, counts = run
+        if count >= 50:
+            channel, name, lr = key
+            self.emit(
+                'loop',
+                start,
+                f'{name} ×{count}',
+                call=name,
+                channel=channel,
+                count=count,
+                end=end.gtime,
+                last_line=end.line,
+                intervening=len(vocab),
+                calls=[
+                    dict(channel=c, call=n, lr=lr, count=v)
+                    for (c, n, lr), v in sorted(counts.items(), key=lambda item: (-item[1], item[0][1]))
+                ],
+            )
+
+    def quiet(self, identity, last, recent, buckets, until, *, through_end=False):
+        if len(recent) < 20 or last.gtime - recent[0] > 30 or until - last.gtime < 10:
+            return
+        occupied = {int((last.gtime - t) // 5) for bucket in buckets for t in bucket if 0 <= last.gtime - t < 30}
+        if len(occupied) < 3:
+            return
+        if any(key != identity and t >= last.gtime + 10 for key, t in self.last_other.items()):
+            # Quiet only means no more log lines: name the last call so a polling loop that
+            # simply stopped (for example a menu reading a setting) is not mistaken for a hang.
+            call = CALL.match(last.text)
+            summary = 'thread went quiet through end of log' if through_end else 'thread went quiet'
+            if call:
+                summary += f' after {call[1]}'
+            if through_end:
+                summary += ' (no more log lines; not proof it hung)'
+            self.emit(
+                'quiet',
+                last,
+                summary,
+                end=until,
+                last_call=call[1] if call else None,
+                last_channel=last.channel,
+                last_message=last.text,
+                seconds=round(until - last.gtime, 3),
+                through_end=through_end,
+            )
+
+    def finish_socket(self, sock, row, result, evidence=None):
+        item = self.sockets.pop(sock, None)
+        if not item:
+            return
+        start, ip, port, pending = item
+        elapsed = round(max(0, row.gtime - start.gtime), 6)
+        self.emit(
+            'connect',
+            start,
+            f'{ip}:{port} {result} ({elapsed:.3f}s)',
+            socket=sock,
+            peer=ip,
+            port=port,
+            outcome=result,
+            einprogress=pending,
+            end=row.gtime,
+            seconds=elapsed,
+            evidence=evidence,
+        )
+
+    def burst(self, identity):
+        if identity in self.bursts:
+            start, end, sockets = self.bursts.pop(identity)
+            if len(sockets) >= 4:
+                unique = list(dict.fromkeys(sockets))
+                self.emit('teardown', start, 'shutdown/close burst', sockets=unique, count=len(sockets), end=end)
+
+    def network(self, row, identity):
+        msg = row.text
+        if row.channel == 'DnsHook':
+            if msg.startswith('DNS query for '):
+                host = msg.split()[-1]
+                old = self.dns.pop((identity, host), None)
+                if old:
+                    self.emit('dns', old, host + ' unresolved', host=host, resolved=False)
+                self.dns[identity, host] = row
+            elif msg.startswith('Solving ') and len(words := msg.split()) >= 4:
+                host = words[1]
+                old = self.dns.get((identity, host))
+                if old and 0 <= row.gtime - old.gtime <= 0.001:
+                    del self.dns[identity, host]
+                    self.emit('dns', old, host + ' resolved', host=host, resolved=True)
+            return
+        if not (row.channel.startswith('sys_net') or row.channel == 'SYS'):
+            return
+        op = SOCKET.match(msg)
+        if op:
+            action, sock = op[1], int(op[2])
+            self.operation[identity] = (action, sock)
+            if action == 'connect' and sock in self.sockets:
+                self.finish_socket(sock, row, 'unknown')
+            if action in ('shutdown', 'close'):
+                if identity in self.bursts and row.gtime - self.bursts[identity][0].gtime > 0.010:
+                    self.burst(identity)
+                burst = self.bursts.setdefault(identity, [row, row.gtime, []])
+                burst[1] = row.gtime
+                burst[2].append(sock)
+                if action == 'close':
+                    self.finish_socket(sock, row, 'no answer', 'close without observed data')
+            return
+        action, sock = self.operation.get(identity, ('', None))
+        if action == 'connect' and (attempt := ATTEMPT.match(msg)):
+            self.sockets[sock] = [row, attempt[1].strip('[]'), int(attempt[2]), False]
+        elif sock in self.sockets:
+            if action == 'connect' and self.sockets[sock][2] == 53 and 'using DNS' in msg:
+                self.finish_socket(sock, row, 'dns-hook')
+            elif 'ENOTCONN' in msg and action == 'shutdown':
+                self.finish_socket(sock, row, 'no answer', 'ENOTCONN')
+            elif 'EINPROGRESS' in msg and action == 'connect':
+                self.sockets[sock][3] = True
+            elif (
+                action == 'connect'
+                and re.search(r'(?:connect.*success|connected successfully)', msg, re.I)
+                or action.startswith(('recv', 'send'))
+                and re.search(r'(?:received|sent|returned)\s+[1-9]\d*', msg, re.I)
+            ):
+                pending = self.sockets[sock][3]
+                self.finish_socket(sock, row, 'EINPROGRESS then success' if pending else 'success')
+
+    def block_line(self, n, line):
+        """Collect lines without a log prefix that follow a log line (RPCS3's thread-context dumps)."""
+        if self.last_row is not None and len(self.block) < CONTEXT_LINES:
+            if not self.block:
+                self.block_from = self.last_row
+            self.block.append((n, line))
+
+    def end_block(self, row):
+        """A prefixed line ends the block. Thread contexts written just before a fatal error are its crash state."""
+        block, start = self.block, self.block_from
+        self.block, self.last_row = [], row
+        if not block or row.level != 'F' or row.gtime - start.gtime > 1:
+            return
+        sections, name = {}, None
+        for n, line in block:
+            if m := CONTEXT_HEAD.match(line):
+                name = m[1].strip()
+                sections.setdefault(name, []).append((n, line))
+            elif name:
+                sections[name].append((n, line))
+        for name, lines in sections.items():
+            self.context(start, row, name, lines)
+
+    def context(self, start, fatal, name, lines):
+        text = [line for _, line in lines]
+        state = next((s.split('State:', 1)[1].strip() for s in text if 'State:' in s), None)
+        func = next((s.split(':', 1)[1].strip() for s in text if s.startswith('In function:')), None)
+        # The RSX "call stack" is the FIFO command position, not guest code: keep it out of the PPU stack.
+        stack = [int(m[1], 16) for s in text if (m := STACK_FRAME.match(s))] if not name.startswith('rsx') else []
+        fifo = [s.removeprefix('FIFO: ') for s in text if s.startswith('FIFO: ')]
+        commands = [(int(m[1], 16), m[2].strip()) for s in text if (m := FIFO_CMD.match(s))]
+        label = name.split('] ', 1)[1] if name.startswith(('PPU[', 'SPU[')) and '] ' in name else name
+        label = 'RSX' if label == 'rsx::thread' else label
+        parts = [f'{label} at the fatal error ({fatal.thread}): state {state}']
+        if func:
+            parts.append(f'in {func}')
+        if stack:
+            parts.append('call stack ' + ' < '.join(hex(a) for a in stack[:8]) + (' < ...' if len(stack) > 8 else ''))
+        get = None
+        for item in fifo:
+            if m := re.search(r'GET=(0x[0-9a-fA-F]+)', item):
+                get = int(m[1], 16)
+        if fifo:
+            parts.append('FIFO ' + fifo[0])
+        last = [c for c in commands if get is None or c[0] <= get][-6:]
+        if last:
+            parts.append('last commands: ' + ' | '.join(f'[{a:08x}] {c}' for a, c in last))
+        row = SimpleNamespace(
+            gtime=start.gtime, thread=label, lr=None, addr=stack[0] if stack else None, line=lines[0][0]
+        )
+        self.emit(
+            'context',
+            row,
+            '; '.join(parts),
+            name=name,
+            state=state,
+            function=func,
+            stack=[hex(a) for a in stack],
+            fifo=fifo,
+            commands=[f'[{a:08x}] {c}' for a, c in last],
+            fatal_line=fatal.line,
+        )
+
+    def close_map(self, kind, base, size, start, thread, row, mem_id=None, io=None):
+        self.maps.append(
+            (
+                kind,
+                base,
+                size,
+                start.gtime,
+                start.line,
+                thread,
+                row and row.gtime,
+                row and row.line,
+                row and row.thread,
+                mem_id,
+                io,
+            )
+        )
+
+    def memory(self, row, identity, msg):
+        """Track shared memory and RSX I/O mappings so a fault address can be traced to who unmapped it."""
+        if m := SHM_ALLOC.match(msg):
+            self.pending_alloc[identity] = int(m[1], 16)
+        elif (m := SHM_MAP.match(msg)) or (m := SHM_FOUND.match(msg)):
+            if m.re is SHM_MAP:
+                base, mem_id = int(m[1], 16), m[2].lower()
+            else:
+                base, mem_id = int(m[1], 16), self.searching.pop(identity, None)
+            # The size is logged at allocation; the map that follows on the same thread uses that block.
+            size = self.mem_size.get(mem_id) or self.pending_alloc.pop(identity, None)
+            if mem_id and size:
+                self.mem_size[mem_id] = size
+            if base in self.shared:  # mapped again without a logged unmap: the old mapping ends here
+                old_size, old_start, old_thread, old_id = self.shared.pop(base)
+                self.close_map('shared', base, old_size, old_start, old_thread, row, old_id)
+            self.shared[base] = (size, row, row.thread, mem_id)
+        elif m := SHM_SEARCH.match(msg):
+            self.searching[identity] = m[1].lower()
+        elif m := SHM_UNMAP.match(msg):
+            base = int(m[1], 16)
+            if base in self.shared:
+                size, start, thread, mem_id = self.shared.pop(base)
+                self.close_map('shared', base, size, start, thread, row, mem_id)
+        elif m := IO_MAP.match(msg):
+            io, ea, size = (int(v, 16) for v in m.groups())
+            self.io[io] = (ea, size, row, row.thread)
+        elif m := IO_UNMAP.match(msg):
+            io, size = int(m[1], 16), int(m[2], 16)
+            for start in [k for k in self.io if io <= k < io + size]:
+                ea, length, first, thread = self.io.pop(start)
+                self.close_map('rsx-io', ea, length, first, thread, row, io=start)
+
+    def trace_fault(self, row):
+        """Say which logged mapping held a faulting guest address, and whether it was gone by then."""
+        m = FAULT.search(row.text)
+        if not m:
+            return
+        addr, t = int(m[2], 16), row.gtime
+        # Called when the fault is logged, so every mapping known so far is either closed or still live.
+        maps = list(self.maps)
+        maps += [
+            ('shared', b, s, r.gtime, r.line, th, None, None, None, i, None) for b, (s, r, th, i) in self.shared.items()
+        ]
+        maps += [
+            ('rsx-io', ea, s, r.gtime, r.line, th, None, None, None, None, io) for io, (ea, s, r, th) in self.io.items()
+        ]
+        found = {}  # the latest mapping of each kind that covered the address
+        for kind, base, size, start, start_line, thread, end, end_line, end_thread, mem_id, io in maps:
+            if size and base <= addr < base + size and (kind not in found or start > found[kind][3]):
+                found[kind] = (kind, base, size, start, thread, end, end_thread, mem_id, io, start_line, end_line)
+        parts = []
+        for kind in ('shared', 'rsx-io'):
+            if kind not in found:
+                continue
+            _, base, size, start, thread, end, end_thread, mem_id, io, start_line, end_line = found[kind]
+            what = (
+                f'shared memory {base:#x}-{base + size - 1:#x} ({human(size)})'
+                if kind == 'shared'
+                else f'RSX I/O map {base:#x}-{base + size - 1:#x}'
+            )
+            if end is not None and end <= t:
+                parts.append(
+                    f'{what} unmapped at {stamp(end)} (line {end_line}) by {end_thread}, {t - end:.1f} s before'
+                    f' (mapped {stamp(start)}, line {start_line})'
+                )
+            else:
+                parts.append(f'{what} mapped at {stamp(start)} (line {start_line}) by {thread}, still mapped')
+        if parts:
+            text = f'{m[2]} was in ' + '; in '.join(parts)
+        else:
+            text = f'No shared-memory or RSX I/O mapping logged in this run covers {m[2]}'
+        gone = bool(found) and all(f[5] is not None for f in found.values())
+        self.emit('mem', row, text, address=m[2], access=m[1], unmapped=gone, maps=len(found))
+
+    def consume(self, row):
+        identity = (row.kind, row.tid, row.thread)
+        if row.thread:
+            last, recent, buckets = self.activity.get(identity, (None, None, None))
+            if last is None:
+                recent = deque(maxlen=20)
+                buckets = deque(maxlen=31)
+            else:
+                self.quiet(identity, last, recent, buckets, row.gtime)
+            recent.append(row.gtime)
+            # A one-second bucket spans at most two five-second slices.
+            # Its endpoints preserve both without storing every log timestamp.
+            if buckets and int(buckets[-1][0]) == int(row.gtime):
+                buckets[-1] = (buckets[-1][0], row.gtime)
+            else:
+                buckets.append((row.gtime, row.gtime))
+            self.activity[identity] = row, recent, buckets
+            self.last_other[identity] = max(row.gtime, self.last_other.get(identity, 0))
+        msg = row.text
+        if row.thread and (call := CALL.match(msg)):
+            self.loop(row, identity, call[1])
+        self.network(row, identity)
+        if msg.startswith('Stat:'):
+            stat = re.match(r"Stat: '([^']+)' (.*?) \[x(\d+)\]$", msg)
+            if stat:
+                self.emit('stat', row, stat[1], syscall=stat[1], result=stat[2], count=int(stat[3]))
+        if row.channel == 'sys_fs' and (opened := FS_OPEN.search(msg)):
+            self.open_files[opened[1]] = (row, opened[2], int(opened[3], 16))
+        elif row.channel == 'sys_fs' and (closed := FS_CLOSE.search(msg)):
+            opened = self.open_files.pop(closed[1], None)
+            if opened and opened[1] == closed[2]:
+                self.file(opened, row.gtime, int(closed[3], 16), int(closed[4], 16))
+        if row.channel == 'cellSaveData' and (save := SAVE.match(msg)):
+            where = f' {save[2]}' if save[2] else ''
+            self.emit('save', row, f'{save[1]}{where}', call=save[1], dir=save[2])
+        if row.channel == 'PAT' and (applied := PATCH_LINE.search(msg)):
+            self.patch(row, applied[1], applied[2])
+        if row.channel == 'PERF' and (perf := PERF.search(msg)):
+            cores = CORES.search(msg)
+            cores = [float(c) for c in re.findall(r'([\d.]+)%', cores[1])] if cores else []
+            self.perf(row, float(perf[1]), int(perf[2]), cores)
+        if row.channel == 'sys_tty' and (tty := TTY.match(msg)):
+            self.console(row, tty[1])
+        if row.channel in ('sys_mmapper', 'sys_rsx'):
+            self.memory(row, identity, msg)
+        if FROZEN in msg:
+            fatal = self.last_fatal
+            if fatal:
+                text = f'RPCS3 stopped emulation itself, {row.gtime - fatal.gtime:.3f} s after a fatal error on {fatal.thread}: {fatal.text}'
+            else:
+                text = 'RPCS3 stopped emulation itself (no fatal error logged before it)'
+            self.emit('frozen', row, text, after=fatal.line if fatal else None)
+        elif row.level == 'W' and row.channel in WARN_CHANNELS and not CALL.match(msg) and not WARN_NOISE.search(msg):
+            norm = re.sub(r'0x[0-9a-fA-F]+|\d+', '<n>', msg)
+            state = self.warns.setdefault((row.channel, norm), [row, 0, row.gtime])
+            state[1] += 1
+            state[2] = row.gtime
+        if row.level == 'F':
+            self.last_fatal = row
+        if row.level in ('F', 'E') and self.traced < 20 and 'Access violation' in msg:
+            self.traced += 1
+            self.trace_fault(row)
+        if row.channel == 'SPU' and (stop := STOP.match(msg)):
+            # An SPU stop the emulator could not handle itself (RPCS3 logs it as a warning).
+            key = (identity, int(stop[1], 16), row.addr)
+            state = self.stops.setdefault(key, [row, 0, row.gtime])
+            state[1] += 1
+            state[2] = row.gtime
+        low = msg.lower()
+        if 'vulkan device lost' in low or ('rsx::thread' in low and 'too sleepy' in low):
+            self.emit('gpu', row, msg, what='device-lost' if 'device lost' in low else 'rsx-sleepy')
+        if any(
+            s in low
+            for s in (
+                'requesting game to exit',
+                'did not react to the exit request',
+                'process quit',
+                'process finished',
+                'process exited',
+                'sys_process_exit(',
+            )
+        ):
+            self.emit('exit', row, msg)
+        if row.level == 'F' or (row.level == 'E' and not NOISE.search(row.channel + ': ' + msg)):
+            norm = re.sub(r'\s*\[(?:x)?\d+\]\s*$', '', msg)
+            norm = re.sub(r'0x[0-9a-fA-F]+', '<hex>', norm)
+            signature = (identity, row.channel, norm, row.level)
+            state = self.errors.get(signature)
+            if state is None:
+                state = self.errors[signature] = [row, 0, row.gtime]
+            state[1] += 1
+            state[2] = row.gtime
+
+    def console(self, row, text):
+        """The game's own console output. One event per burst of the same message from one thread."""
+        key = (row.thread, re.sub(r'\d+', '<n>', text))
+        state = self.tty.get(key)
+        if state and row.gtime - state[2] <= TTY_GAP:
+            state[1] += 1
+            state[2] = row.gtime
+            return
+        if state:
+            self.end_console(state)
+        self.tty[key] = [row, 1, row.gtime, text]
+
+    def end_console(self, state):
+        row, count, end, text = state
+        if self.tty_kept >= TTY_EVENTS:
+            self.tty_dropped += 1
+            return
+        self.tty_kept += 1
+        self.emit('tty', row, text, count=count, end=end)
+
+    def frames_trusted(self):
+        """Frames come from sys_rsx_context_attribute. A game that never calls it FRAME_TRUST times in 10 s
+        does not flip through it, so its zero counts mean 'unknown', not 'no frames'."""
+        sql = "SELECT max(json_extract(fields,'$.per_10s')), count(*) FROM events WHERE type='rate' AND json_extract(fields,'$.baseline') IS NULL"
+        peak, intervals = self.db.execute(sql).fetchone()
+        if intervals < 6 or (peak or 0) >= FRAME_TRUST:
+            return
+        note = (
+            f'unknown: sys_rsx_context_attribute, the frame counter, never reached {FRAME_TRUST} calls per 10 s '
+            f'(peak {peak or 0:g}), so this game does not present frames through it or never rendered'
+        )
+        self.facts['frames'] = note
+        self.db.execute(
+            "UPDATE events SET summary=printf('frames unknown / %.2fs (counter does not track frames in this game)', "
+            "json_extract(fields,'$.elapsed')), fields=json_set(fields,'$.frames',NULL,'$.flag','','$.counter','unverified') "
+            "WHERE type='rate' AND json_extract(fields,'$.baseline') IS NULL"
+        )
+
+    def syscall_stops(self):
+        """From the PPU syscall stats: the interval in which steady calls stopped for good, and what kept going.
+        RPCS3 lists only the calls made since its last list, with running totals, so a call missing from a list
+        made no calls in that interval."""
+        blocks, totals = [], {}
+        sql = 'SELECT gtime,min(line),syscall,max(count) FROM counts GROUP BY gtime,syscall ORDER BY gtime'
+        for gtime, line, name, count in self.db.execute(sql):
+            if not blocks or blocks[-1][0] != gtime:
+                blocks.append([gtime, line, {}, set()])
+            block = blocks[-1]
+            block[1] = min(block[1], line)
+            previous = totals.get(name)
+            if previous is None:
+                block[3].add(name)  # first listing: its whole total so far, not one interval
+            block[2][name] = count if previous is None or count < previous else count - previous
+            totals[name] = count
+
+        def rate(i, name):
+            if name in blocks[i][3]:
+                return None
+            return blocks[i][2].get(name, 0) / max(blocks[i][0] - blocks[i - 1][0], 1e-9)
+
+        # For each call: the last list it appears in, if it is followed by STOP_AFTER or more lists without it,
+        # and the three intervals before that list show it running steadily.
+        groups = defaultdict(list)
+        for name in totals:
+            last = max(i for i, b in enumerate(blocks) if name in b[2])
+            if last < 4 or len(blocks) - 1 - last < STOP_AFTER:
+                continue
+            rates = [rate(i, name) for i in range(last - 3, last)]
+            if all(r is not None and r >= STOP_RATE for r in rates):
+                groups[last].append((sum(rates) / 3, name))
+        if not groups:
+            return
+        last, stopped = max(groups.items(), key=lambda kv: (len(kv[1]), kv[0]))
+        if len(stopped) < 2:
+            return
+        span_before = blocks[last - 1][0] - blocks[last - 4][0]
+        span_after = blocks[-1][0] - blocks[last][0]
+        stopped_names = {n for _, n in stopped}
+        fell, kept, rose = [], [], []
+        for name in {n for b in blocks[last - 3 :] for n in b[2]} - stopped_names:
+            if any(name in b[3] for b in blocks[last - 3 :]):
+                continue
+            pre = sum(b[2].get(name, 0) for b in blocks[last - 3 : last]) / span_before
+            post = sum(b[2].get(name, 0) for b in blocks[last + 1 :]) / span_after
+            if pre >= STOP_RATE and post <= pre * 0.2:
+                fell.append((pre, name, post))
+            elif pre >= 5 and 0.5 <= post / pre <= 2:
+                kept.append((pre, name, post))
+            elif post >= 5 and post >= pre * 5:
+                rose.append((post, name, pre))
+
+        def per_second(r):
+            return f'{r:.0f}/s' if r >= 10 else f'{r:.1f}/s'
+
+        def top(items, form):
+            items = sorted(items, reverse=True)
+            text = ', '.join(form(*i) for i in items[:6])
+            return text + (f' and {len(items) - 6} more' if len(items) > 6 else '')
+
+        parts = [
+            f'Between {stamp(blocks[last - 1][0])} and {stamp(blocks[last][0])} these calls stopped and never came back '
+            f'(rate before): ' + top(stopped, lambda r, n: f'{n} ({per_second(r)})')
+        ]
+        if fell:
+            parts.append('fell: ' + top(fell, lambda r, n, p: f'{n} {per_second(r)} to {per_second(p)}'))
+        if kept:
+            parts.append('kept their pace: ' + top(kept, lambda r, n, p: f'{n} ({per_second(r)})'))
+        if rose:
+            parts.append('rose: ' + top(rose, lambda r, n, p: f'{n} {per_second(p)} to {per_second(r)}'))
+        row = SimpleNamespace(
+            gtime=blocks[last][0], thread='PPU Syscall Usage Thread', lr=None, addr=None, line=blocks[last][1] - 1
+        )
+        self.emit(
+            'usage',
+            row,
+            '; '.join(parts),
+            since=blocks[last - 1][0],
+            stopped=[n for _, n in sorted(stopped, reverse=True)],
+            fell=[n for _, n, _ in sorted(fell, reverse=True)],
+            kept=[n for _, n, _ in sorted(kept, reverse=True)],
+            rose=[n for _, n, _ in sorted(rose, reverse=True)],
+        )
+
+    def match_signatures(self):
+        """Known problems recognisable from the log alone ("log" entries in signatures.json).
+
+        Entries are tried in file order and each event is claimed by the first entry that fits,
+        so a more specific explanation listed earlier wins over a general one.
+        """
+        claimed = set()
+        patches = set(self.facts.get('patches', []))
+        for sig in json.loads(SIGNATURES.read_text(encoding='utf-8')):
+            rule = sig.get('log')
+            if not rule or ('ppu' in rule and self.facts.get('ppu') != rule['ppu']):
+                continue
+            if 'patch' in rule and (rule['patch']['name'] in patches) != rule['patch']['applied']:
+                continue
+            if any(self.facts.get(k) != v for k, v in rule.get('settings', {}).items()):
+                continue
+            sql = 'SELECT gtime,wall,thread,lr,addr,fields,line FROM events WHERE type=? ORDER BY gtime'
+            for gtime, wall, thread, lr, addr, fields, line in list(self.db.execute(sql, (rule['event'],))):
+                values = json.loads(fields)
+                if line in claimed or not all(values.get(k) == v for k, v in rule.get('fields', {}).items()):
+                    continue
+                if rule.get('thread', thread) != thread:
+                    continue
+                if 'after_call' in rule:
+                    call, window = rule['after_call']['text'], rule['after_call']['seconds']
+                    found = self.db.execute(
+                        'SELECT gtime FROM raw WHERE gtime BETWEEN ? AND ? AND instr(text,?)=1 ORDER BY gtime DESC LIMIT 1',
+                        (gtime - window, gtime, call),
+                    ).fetchone()
+                    if not found:
+                        continue
+                if 'after_event' in rule and not self.event_before(rule['after_event'], gtime):
+                    continue
+                unwanted = rule.get('not_after_event', [])
+                if any(self.event_before(w, gtime) for w in ([unwanted] if isinstance(unwanted, dict) else unwanted)):
+                    continue
+                if 'not_in_log' in rule and self.event_anywhere(rule['not_in_log']):
+                    continue
+                if 'stays_to_end' in rule:
+                    # Every later event of this type (any thread) must still fit, to the end of the log.
+                    want = rule['stays_to_end']
+                    sql = 'SELECT fields FROM events WHERE type=? AND (gtime>? OR (gtime=? AND line>?))'
+                    rows = self.db.execute(sql, (want['type'], gtime, gtime, line))
+                    if not all(
+                        all(json.loads(f).get(k) == v for k, v in want.get('fields', {}).items()) for (f,) in rows
+                    ):
+                        continue
+                if 'then_event' in rule:
+                    # Something that must follow on the same thread, within seconds of this event's end.
+                    want = rule['then_event']
+                    end = values['end'] if isinstance(values.get('end'), (int, float)) else gtime
+                    sql = 'SELECT fields FROM events WHERE type=? AND thread IS ? AND gtime BETWEEN ? AND ?'
+                    rows = self.db.execute(sql, (want['type'], thread, end, end + want['seconds']))
+                    if not any(
+                        all(json.loads(f).get(k) == v for k, v in want.get('fields', {}).items()) for (f,) in rows
+                    ):
+                        continue
+                claimed.add(line)
+                info = {k: v for k, v in sig.items() if k not in ('log', 'id', 'meaning', 'show_settings')}
+                # Settings the reader needs next to the meaning, for example whether the
+                # recommended workaround was already in place in this run.
+                shown = {k: self.facts.get(k) for k in sig.get('show_settings', [])}
+                meaning = sig['meaning'] + ''.join(f' [{k}: {v}]' for k, v in shown.items())
+                if shown:
+                    info['settings'] = shown
+                self.db.execute(
+                    'INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
+                    (
+                        'match',
+                        gtime,
+                        wall,
+                        thread,
+                        lr,
+                        addr,
+                        f"MATCH {sig['id']} \u2014 {meaning}",
+                        json.dumps(dict(id=sig['id'], **info), separators=(',', ':')),
+                        line,
+                    ),
+                )
+                break
+
+    def event_anywhere(self, want):
+        """Whether an event of want['type'] (optional thread, fields) appears anywhere in the log."""
+        for thread, fields in self.db.execute('SELECT thread,fields FROM events WHERE type=?', (want['type'],)):
+            values = json.loads(fields)
+            if want.get('thread', thread) == thread and all(
+                values.get(k) == v for k, v in want.get('fields', {}).items()
+            ):
+                return True
+        return False
+
+    def event_before(self, want, gtime):
+        """Whether an event of want['type'] was going on in the want['seconds'] before gtime.
+
+        An event with an end field (a loop) counts from its start to its end. Optional: thread, fields.
+        """
+        sql = 'SELECT gtime,thread,fields FROM events WHERE type=? AND gtime<=?'
+        for start, thread, fields in self.db.execute(sql, (want['type'], gtime)):
+            values = json.loads(fields)
+            end = values['end'] if isinstance(values.get('end'), (int, float)) else start
+            if end < gtime - want['seconds'] or want.get('thread', thread) != thread:
+                continue
+            if all(values.get(k) == v for k, v in want.get('fields', {}).items()):
+                return True
+        return False
+
+    def collapse_loops(self):
+        # Several anchor calls can describe the same repeating cycle. Keep the
+        # earliest anchor and the observed count for each member of that cycle.
+        previous = None
+        sql = "SELECT rowid,gtime,thread,fields FROM events WHERE type='loop' ORDER BY thread,gtime,line"
+        for rid, start, thread, payload in list(self.db.execute(sql)):
+            f = json.loads(payload)
+            if previous:
+                old_id, old_start, old_thread, old = previous
+                tolerance = min(0.5, max(0.001, 2 * (old['end'] - old_start) / old['count']))
+                calls = {(x['channel'], x['call'], x['lr']): x for x in old['calls']}
+                if (
+                    thread == old_thread
+                    and start - old_start <= tolerance
+                    and abs(f['end'] - old['end']) <= tolerance
+                    and any(x['call'] == f['call'] and x['channel'] == f['channel'] for x in old['calls'])
+                ):
+                    for x in f['calls']:
+                        key = (x['channel'], x['call'], x['lr'])
+                        if key not in calls or calls[key]['count'] < x['count']:
+                            calls[key] = x
+                    old.update(
+                        calls=list(calls.values()),
+                        end=max(old['end'], f['end']),
+                        last_line=max(old['last_line'], f['last_line']),
+                    )
+                    self.db.execute('UPDATE events SET fields=? WHERE rowid=?', (json.dumps(old), old_id))
+                    self.db.execute('DELETE FROM events WHERE rowid=?', (rid,))
+                    continue
+            previous = rid, start, thread, f
+
+    def finish(self, last):
+        for identity, (row, recent, buckets) in self.activity.items():
+            self.quiet(identity, row, recent, buckets, last, through_end=True)
+        for runs in self.runs.values():
+            for key, run in runs.items():
+                self.end_loop(key, run)
+        self.collapse_loops()
+        for (_, host), row in self.dns.items():
+            self.emit('dns', row, host + ' unresolved', host=host, resolved=False)
+        for identity in list(self.bursts):
+            self.burst(identity)
+        for sock, (row, *_) in list(self.sockets.items()):
+            self.finish_socket(sock, row, 'unknown')
+        for (_, code, pc), (row, count, end) in self.stops.items():
+            where = f' at {hex(pc)}' if pc is not None else ''
+            self.emit(
+                'spu-stop',
+                row,
+                f'SPU stop code {hex(code)}{where}',
+                code=hex(code),
+                pc=hex(pc) if pc is not None else None,
+                count=count,
+                end=end,
+            )
+        for opened in self.open_files.values():
+            self.file(opened, None)
+        self.read_bursts()
+        for base, (size, start, thread, mem_id) in self.shared.items():
+            self.close_map('shared', base, size, start, thread, None, mem_id)
+        for io, (ea, size, start, thread) in self.io.items():
+            self.close_map('rsx-io', ea, size, start, thread, None, io=io)
+        self.db.executemany('INSERT INTO maps VALUES (?,?,?,?,?,?,?,?,?,?,?)', self.maps)
+        for state in self.tty.values():
+            self.end_console(state)
+        if self.tty_dropped:
+            self.facts['tty_not_stored'] = self.tty_dropped
+        self.frames_trusted()
+        self.syscall_stops()
+        for (channel, _), (row, count, end) in self.warns.items():
+            self.emit('warn', row, row.text, channel=channel, count=count, end=end)
+        self.match_signatures()
+        for (_, channel, _, level), (row, count, end) in self.errors.items():
+            counter = re.search(r'\[(?:x)?(\d+)\]$', row.text)
+            self.emit(
+                'error',
+                row,
+                row.text,
+                channel=channel,
+                level=level,
+                count=count,
+                end=end,
+                reported_count=int(counter[1]) if counter else None,
+            )

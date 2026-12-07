@@ -1,0 +1,29 @@
+# Blind testing
+
+Unit tests show the code does what it was written to do. Blind tests show whether it answers the real question: can an AI assistant that knows nothing about the case find out why the game froze, using only ps3ctx?
+
+## Method
+
+1. **Seal a key first.** Before the run, write down what a correct diagnosis must contain (the findings) and what would be wrong (red flags), and record the key file's SHA-256. Keys stay local, so later sessions cannot read them.
+2. **Fresh session, case folder only.** A new Claude Code session starts in a folder holding only the case's files (a log, sometimes an EBOOT or a stack dump) with the ps3ctx MCP server, which uses its own cache folder. Notes and caches from earlier runs are moved aside before a rerun.
+3. **Same prompt every time:** find out why the game froze and what to do about it, and cite where each fact came from.
+4. **Grade against the key.** Points for each finding, half points off for wrong or missing advice, and one point for method: every fact from the tools, no raw-log reads. Red flags are recorded whether or not they cost points.
+5. **Every raw-log read is a gap.** If the session had to grep the log, ps3ctx did not show something it needed. That gap becomes a feature, checked on the real file, and the case is run again.
+
+## Runs
+
+| Case | Game and failure | Inputs | Scores | What it exposed → what was built |
+|---|---|---|---|---|
+| 1 | Blitz, cellAudio deadlock | log and stack dump | 10 | nothing |
+| 2 | Blitz, same freeze | log only | 7, then about 8.5 | no link from log-only symptoms to the deadlock → audio-loop label; RAM read from raw `PERF:` lines → `perf` and `ram-high` |
+| 3 | Blitz, long-session hang | log only | 6.5, then 9 | `xrefs` missed `.bss` globals and reads after `mflr`; no label for a GPU drain without a device loss; patches unexplained → all three fixed; what the game was doing → `files` |
+| 4 | Split/Second, RPCS3 issue 19793 | log only | 9, 9, 9 | RPCS3's warnings, freeze notice and map/unmap addresses → `mem`, `frozen`, `warn`; game, settings and crash state → header and `context`; line numbers → `[line N]` on every event |
+| 5 | Saints Row 2, RPCS3 issue 19586 | log only | 8.5, then 8 | false zero frames, syscall mix at the hang, the game's console, pinned cores → unknown frames, `usage`, `tty`, per-core `perf`; then the open gaps in the [roadmap](roadmap.md) |
+
+Ten runs over five cases. Case 4's reruns kept the same score but moved every fact from raw reads to the tools. Case 5's rerun scored half a point lower: it used the new events, but kept the headset loop as a possible contributor and, like the first run, did not call it an RPCS3 bug for that game.
+
+## What the scores do not show
+
+- Each case is one log from one PC. Two of the five games are not Blitz, and only Blitz has labels and patch notes.
+- The grader built the tool. Keys are sealed first to keep that honest, but they are still one person's view of a correct answer.
+- Score changes between runs of the same case are partly session-to-session variation.

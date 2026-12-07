@@ -1,0 +1,395 @@
+{
+  "about": "Expected results of the real-file acceptance checks (see ACCEPTANCE.md). Names, SHA-1s, counts, addresses and times only. Run: python -m ps3ctx.tests.acceptance_local",
+  "files": {
+    "eboot": {"name": "EBOOT.elf", "sha1": "9498477219171c66212d770895a45399f0672536"},
+    "clean_spu1300": {"name": "clean-freeze-20261207-1043-spu1300.log", "sha1": "6601bdea5f97e7c7be8434f09f75f002456cf56e"},
+    "blackscreen": {"name": "blackscreen-20261206-1714.log", "sha1": "3cc9fd1a2acc45f7e4dffc81db58b66597c7a2f1"},
+    "match_2033": {"name": "match-capture-20261206-2033.log", "sha1": "600d420a373930cee7334f4a74ea89f086ddbe32"},
+    "clean_1109": {"name": "clean-freeze-20261207-1109.log", "sha1": "6de092bd747f159d738166181d8380a4aff71e89"},
+    "gpu_0711": {"name": "freeze-20261206-0711-fixtest.log", "sha1": "7bacac001dca79069c88ef4b6a1ab92979d6d05a"},
+    "gpu_0657": {"name": "freeze-20261206-0657-tabout.log", "sha1": "fe14c7c5ce8685ecad30e14a8d22da5eacca7e6a"},
+    "split_1528": {"name": "splitsecond-freeze-20261207-1528.log", "sha1": "6af5b7d4bb1cf0e6bef0e4a8df7cb2d9960fd366"},
+    "saints_1631": {"name": "saintsrow2-hang-20261207-1631.log", "sha1": "da863355ae5c90051e1d997a9884ac4ea83c1ade"},
+    "prostreet_1518": {"name": "prostreet-nocrash-20261207-1518.log", "sha1": "e6ab435b025268495c7b96d82a1e0d6e33a4a5af"},
+    "drain_0646": {"name": "freeze-20261206-0646-racefix.log", "sha1": "499d191d0b3eafef1ffbf4933e2c782bbdde481a"},
+    "watchdog_0330": {"name": "freeze-watchdogoff-20261206-0330.log", "sha1": "a7f3c628f11652cf20440fbb2ab87091e8942ea8"},
+    "join_freeze": {"name": "join-freeze-20261206-210519.log", "sha1": "50d32376326b35c39facac37dc1d06adbd8c3cd8"},
+    "kickoff": {"name": "match-kickoff-20261206-1920.log", "sha1": "af824a003ecc3d709a863ef73088c505bc650988"},
+    "capture_log": {"name": "match-capture-20261206-1946.log", "sha1": "63be3df04d71ffd9bb991c52265283374b9a7424"},
+    "host_crash": {"name": "host-crash-20261206-1937.log", "sha1": "17f39472528e73aeb6ca06c8aeb20f80df745db1"},
+    "full_match": {"name": "full-match-20261206-214358.log", "sha1": "73e08d303d58de2c2a7a4da54362da50e5d6cf55"},
+    "stacks_1835": {"name": "step4-freeze-stacks-20261206-1835.txt", "sha1": "5288fa651ac1098061758b4251d4a959c476154e"},
+    "log_1840": {"name": "step4-20261206-1840.log", "sha1": "34c767b473ab81175026531608dfb1f510af446d"},
+    "cap_1946": {"name": "match-20261206-194502.pcapng", "sha1": "a53e0cd5c0ab91286fa874c600dd3e707ff1db4f"},
+    "cap_2003": {"name": "match-20261206-200316.pcapng", "sha1": "3e0f6853728e302d85ccc3008aad73d8fbf63a74"},
+    "cap_q4": {"name": "match-20261206-202340.pcapng", "sha1": "9c7c33892800e77cb2b24717cf4755b5a7c71cf1"},
+    "etl_1959": {"name": "match-20261206-195939.etl", "sha1": "8f039d9ec2bfb9ff8796b633725222791cc431d9"}
+  },
+  "checks": [
+    {"id": "P1.1", "title": "index: SHA-1 and TOC from the entry descriptor, under 2 minutes", "steps": [
+      {"run": ["index", "{eboot}"], "max_seconds": 120, "expect": [
+        {"row": {"sha1": "9498477219171c66212d770895a45399f0672536"}},
+        {"row": {"toc": "0x895c78", "method": "entry descriptor", "other_tocs": "0x8a5c70"}}]}]},
+    {"id": "P1.2", "title": "at 0x421114: the call before it is cellAudioPortOpen, whose stub is labelled", "steps": [
+      {"run": ["index", "{eboot}"]},
+      {"run": ["at", "0x421114"], "max_seconds": 2, "expect": [
+        {"row": {"va": "0x421110", "annotation": {"has": "cellAudioPortOpen"}}},
+        {"row": {"marker": ">", "va": "0x421114"}},
+        {"row": {"function": "0x420ed0"}}]},
+      {"run": ["at", "0x6f972c"], "expect": [
+        {"row": {"import_stub": "cellAudio.cellAudioPortOpen", "name_source": "[nid]"}}]}]},
+    {"id": "P1.3", "title": "imports: cellAudio, sys_net, sceNp and cellSysutil", "steps": [
+      {"run": ["index", "{eboot}"]},
+      {"run": ["imports", "--full"], "expect": [
+        {"row": {"library": "cellAudio", "function": "cellAudioPortOpen"}},
+        {"row": {"library": "sys_net"}},
+        {"row": {"library": "sceNp"}},
+        {"row": {"library": "cellSysutil", "function": "cellSysutilGetSystemParamInt"}}]}]},
+    {"id": "P1.4", "title": "xrefs 0x78c618: three TOC-based code reads of the field at 0x818214", "steps": [
+      {"run": ["index", "{eboot}"]},
+      {"run": ["xrefs", "0x78c618"], "expect": [
+        {"where": {"kind": "toc+disp"}, "count": 3},
+        {"row": {"kind": "toc+disp", "pc": "0x452a38", "target": "0x818214"}},
+        {"row": {"kind": "toc+disp", "pc": "0x46f0a4"}},
+        {"row": {"kind": "toc+disp", "pc": "0x46f830"}},
+        {"row": {"kind": "data", "pc": "0x818214", "target": "0x78c618"}}]}]},
+    {"id": "P1.8", "title": "xrefs 0x1331c90: the mutex-ID word read by the lock and unlock wrappers on the second TOC, past mflr", "steps": [
+      {"run": ["index", "{eboot}"]},
+      {"run": ["xrefs", "0x1331c90"], "expect": [
+        {"row": {"kind": "toc+disp", "pc": "0x52248c", "function": "0x522478"}},
+        {"row": {"kind": "toc+disp", "pc": "0x5224b0", "function": "0x5224a0"}}]}]},
+    {"id": "P1.5", "title": "SPU: six images, stop 0x1300 at 0xaba4 looping to 0xa7dc", "steps": [
+      {"run": ["index", "{eboot}"]},
+      {"run": ["spu", "list"], "expect": [
+        {"values": "offset", "equal": ["0x797900", "0x7a6000", "0x7cc500", "0x7d4080", "0x8aae80", "0x8d5900"]}]},
+      {"run": ["spu", "at", "0x8aae80", "0xaba4"], "expect": [
+        {"row": {"marker": ">", "va": "0xaba4", "instruction": "stop 0x1300"}},
+        {"row": {"va": "0xaba0", "instruction": {"has": "0xa7dc"}}}]}]},
+
+    {"id": "P2.1", "title": "join-freeze log: header, 6,484-call audio loop, main_thread quiet, device lost", "steps": [
+      {"run": ["log", "index", "{join_freeze}"], "expect": [
+        {"header": {"start": "2026-12-06T21:02:08", "PPU Threads": "3", "PPU Decoder": "Recompiler (LLVM)",
+                    "Shader Mode": "Async Recompiler (multi-threaded)"}}]},
+      {"run": ["loops"], "expect": [
+        {"row": {"thread": "main_thread", "lr": "0x421114", "fields.call": "cellAudioPortOpen", "fields.count": 6484,
+                 "fields.end": {"~": 155.658, "tol": 0.01}}}]},
+      {"run": ["quiet"], "expect": [
+        {"count": 1},
+        {"row": {"thread": "main_thread", "gtime": {"~": 155.6575, "tol": 0.001}, "wall": {"prefix": "2026-12-06T21:04:43.6"}}}]},
+      {"run": ["log", "summary"], "expect": [
+        {"in_order": [{"type": "loop", "thread": "main_thread"}, {"type": "quiet", "thread": "main_thread"},
+                      {"type": "gpu", "gtime": {"~": 167.367, "tol": 0.01}}]}]}]},
+    {"id": "P2.2", "title": "kickoff log: natneg lookups, teardown burst, unresolved stats lookup, frame rates, anchor", "steps": [
+      {"run": ["log", "index", "{kickoff}"]},
+      {"run": ["net", "--full"], "expect": [
+        {"row": {"type": "dns", "fields.host": "blitz08ps3.natneg1.gamespy.com", "fields.resolved": true, "gtime": {"~": 72.794, "tol": 0.01}}},
+        {"row": {"type": "dns", "fields.host": "blitz08ps3.natneg3.gamespy.com", "fields.resolved": true}},
+        {"row": {"type": "teardown", "thread": "main_thread", "gtime": {"~": 106.52, "tol": 0.01},
+                 "fields.sockets": [41, 42, 36, 37, 38, 39, 30, 29]}},
+        {"row": {"type": "dns", "fields.host": "blitz08ps3.gamestats.gamespy.com", "fields.resolved": false, "gtime": {"~": 138.931, "tol": 0.01}}}]},
+      {"run": ["rate", "--from", "1:00", "--to", "2:21"], "expect": [
+        {"values": "fields.frames", "equal": [428, 431, 431, 382, 368, 238, 232, 35, 249]}]},
+      {"run": ["net", "--full", "--anchor", "1:12.794=19:19:55", "--type", "teardown"], "expect": [
+        {"row": {"type": "teardown", "wall": {"prefix": "2026-12-06T19:20:28.7"}}}]}]},
+    {"id": "P2.3", "title": "7:46 log: unanswered stats connect, teardown, two zero-frame intervals", "steps": [
+      {"run": ["log", "index", "{capture_log}"]},
+      {"run": ["net", "--full"], "expect": [
+        {"row": {"type": "connect", "fields.port": 29920, "fields.outcome": "no answer", "gtime": {"~": 121.567, "tol": 0.01},
+                 "fields.seconds": {"~": 20.0, "tol": 0.05}}},
+        {"row": {"type": "teardown", "gtime": {"~": 106.885, "tol": 0.01}}}]},
+      {"run": ["rate", "--from", "2:05", "--to", "2:35"], "expect": [
+        {"values": "fields.frames", "equal": [0, 0, 532]},
+        {"where": {"fields.flag": "zero"}, "count": 2}]}]},
+    {"id": "P2.4", "title": "host-crash log: reset, auto-save deadlock, device lost, exit, in order", "steps": [
+      {"run": ["log", "index", "{host_crash}"]},
+      {"run": ["log", "summary", "--full"], "expect": [
+        {"in_order": [{"type": "error", "summary": {"has": "ECONNRESET"}, "gtime": {"~": 113.395, "tol": 0.01}},
+                      {"type": "error", "thread": "ps3_auto_save_thread", "summary": {"has": "EDEADLK"}, "gtime": {"~": 121.808, "tol": 0.01}},
+                      {"type": "gpu", "gtime": {"~": 141.871, "tol": 0.01}},
+                      {"type": "exit", "summary": {"has": "did not react"}, "gtime": {"~": 143.574, "tol": 0.01}}]}]}]},
+    {"id": "P2.5", "title": "full-match log (390 MB): index under 5 minutes, cached timeline under 2 s", "steps": [
+      {"run": ["log", "index", "{full_match}"], "max_seconds": 300},
+      {"run": ["timeline", "--from", "31:00", "--to", "32:10", "--full"], "max_seconds": 2, "expect": [
+        {"row": {"type": "connect", "fields.port": 29920, "fields.outcome": "no answer", "fields.end": {"~": 1901.692, "tol": 0.01}}},
+        {"row": {"type": "dns", "fields.host": "gamestats.gamespy.com", "gtime": {"~": 1921.501, "tol": 0.01}}}]}]},
+    {"id": "P2.6", "title": "linking: the loop's LR is in fn 0x420ed0, after cellAudioPortOpen", "steps": [
+      {"run": ["index", "{eboot}"]},
+      {"run": ["log", "index", "{join_freeze}"]},
+      {"run": ["loops", "--eboot", "9498477219171c66212d770895a45399f0672536"], "expect": [
+        {"row": {"lr": "0x421114", "function": "0x420ed0", "after": "cellAudioPortOpen"}}]}]},
+
+    {"id": "P2.7", "title": "clean 20691 run (Dec 7): Raw SPU0 stop 0x1300 at 0xaba4 found and matched from the log alone", "steps": [
+      {"run": ["log", "index", "{clean_spu1300}"], "expect": [
+        {"header": {"build": "RPCS3 v0.0.44-20691-ee50b804 Alpha", "PPU Threads": "2", "ppu": "be8c27615beccf058308e16989545a6357027934"}}]},
+      {"run": ["timeline", "--type", "spu-stop"], "expect": [
+        {"count": 1},
+        {"row": {"thread": "RawSPU[0x0000000]", "addr": "0xaba4", "fields.code": "0x1300", "fields.count": 1,
+                 "gtime": {"~": 177.733, "tol": 0.001}}}]},
+      {"run": ["log", "summary"], "expect": [
+        {"in_order": [{"type": "quiet", "thread": "main_thread", "gtime": {"~": 177.610, "tol": 0.001}},
+                      {"type": "match", "fields.id": "blitz-spu0-spu1-race"},
+                      {"type": "error", "thread": "spu 0 c2", "summary": {"has": "CELL_ESRCH"}}]},
+        {"where": {"type": "gpu"}, "count": 0}]}]},
+
+    {"id": "P2.8", "title": "online black screen (Dec 6, 5:14 p.m.): the same SPU0 stop right after sceNpInit is the sceNpInit stall, not the race", "steps": [
+      {"run": ["log", "index", "{blackscreen}"]},
+      {"run": ["timeline", "--type", "match"], "expect": [
+        {"count": 1},
+        {"row": {"thread": "RawSPU[0x0000000]", "addr": "0xaba4", "fields.id": "blitz-np-init-stall",
+                 "gtime": {"~": 60.422, "tol": 0.001}}}]},
+      {"run": ["log", "summary"], "expect": [
+        {"where": {"type": "match", "fields.id": "blitz-spu0-spu1-race"}, "count": 0}]}]},
+
+    {"id": "P2.9", "title": "8:33 p.m. match stop (Dec 6): SPU0 stop with the SPU0 patch applied is reported as unexplained, not the race; main_thread went silent mid audio loop just before", "steps": [
+      {"run": ["log", "index", "{match_2033}"], "max_seconds": 600},
+      {"run": ["timeline", "--type", "spu-stop"], "expect": [{"count": 3}]},
+      {"run": ["timeline", "--type", "match"], "expect": [
+        {"count": 2},
+        {"row": {"thread": "main_thread", "fields.id": "blitz-cellaudio-port-loop", "gtime": {"~": 117.2, "tol": 0.1}}},
+        {"row": {"thread": "RawSPU[0x0000000]", "addr": "0xaba4", "fields.id": "blitz-spu0-stop-unexplained",
+                 "gtime": {"~": 2009.610, "tol": 0.001}}}]}]},
+
+    {"id": "P2.10", "title": "second clean run (Dec 7, 11:09): main_thread quiet is named as the end of menu reads, then the race", "steps": [
+      {"run": ["log", "index", "{clean_1109}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"in_order": [{"type": "quiet", "thread": "main_thread", "fields.last_call": "cellSysutilGetSystemParamInt",
+                       "summary": {"has": "not proof it hung"}, "gtime": {"~": 194.081, "tol": 0.001}},
+                      {"type": "match", "fields.id": "blitz-spu0-spu1-race", "gtime": {"~": 199.051, "tol": 0.001}}]},
+        {"where": {"type": "gpu"}, "count": 0}]}]},
+
+    {"id": "P2.11", "title": "hang #2 (Dec 6, 6:57 and 7:11 a.m.): Vulkan device lost after a frame drain with the shader interpreter is matched as the GPU TDR", "steps": [
+      {"run": ["log", "index", "{gpu_0711}"]},
+      {"run": ["rate"], "expect": [
+        {"row": {"fields.flag": "drop", "fields.frames": 198, "gtime": {"~": 90.509, "tol": 0.01}}}]},
+      {"run": ["timeline", "--type", "match"], "expect": [
+        {"count": 1},
+        {"row": {"thread": "RSX", "fields.id": "blitz-gpu-tdr-shader-interpreter", "gtime": {"~": 105.153, "tol": 0.001}}}]},
+      {"run": ["log", "index", "{gpu_0657}"]},
+      {"run": ["timeline", "--type", "match"], "expect": [
+        {"count": 1},
+        {"row": {"thread": "RSX", "fields.id": "blitz-gpu-tdr-shader-interpreter", "gtime": {"~": 123.175, "tol": 0.001}}}]}]},
+
+    {"id": "P2.12", "title": "the 9:04 p.m. join freeze: the audio-loop label with PPU Threads 3 shown, and not hang #2 although it ends in device lost", "steps": [
+      {"run": ["log", "index", "{join_freeze}"]},
+      {"run": ["timeline", "--type", "match"], "expect": [
+        {"count": 1},
+        {"row": {"thread": "main_thread", "fields.id": "blitz-cellaudio-port-loop", "gtime": {"~": 37.4, "tol": 0.1},
+                 "summary": {"has": "[PPU Threads: 3]"}}}]},
+      {"run": ["timeline", "--type", "gpu"], "expect": [
+        {"row": {"fields.what": "device-lost", "gtime": {"~": 167.367, "tol": 0.01}}}]}]},
+
+    {"id": "P2.13", "title": "audio-loop label: on the 6:35 p.m. freeze (PPU Threads 2), not on the full match whose audio loops ended with main_thread still logging", "steps": [
+      {"run": ["log", "index", "{log_1840}"]},
+      {"run": ["timeline", "--type", "match"], "expect": [
+        {"count": 1},
+        {"row": {"thread": "main_thread", "fields.id": "blitz-cellaudio-port-loop", "gtime": {"~": 85.8, "tol": 0.1},
+                 "summary": {"has": "[PPU Threads: 2]"}}}]},
+      {"run": ["log", "index", "{full_match}"], "max_seconds": 600},
+      {"run": ["loops"], "expect": [{"row": {"thread": "main_thread", "fields.call": "cellAudioPortOpen"}}]},
+      {"run": ["timeline", "--type", "match"], "expect": [{"count": 0}]}]},
+
+    {"id": "P2.14", "title": "RAM: ram-high at 95% of the PC's RAM in the 9:04 p.m. freeze and the 7:11 a.m. GPU freeze, not in the full match", "steps": [
+      {"run": ["log", "index", "{join_freeze}"], "expect": [{"header": {"ram_total_mb": 32532, "ram_peak_mb": 32467}}]},
+      {"run": ["perf"], "expect": [
+        {"where": {"type": "ram-high"}, "count": 1},
+        {"row": {"type": "ram-high", "fields.ram_mb": 31049, "gtime": {"~": 153.826, "tol": 0.01}}},
+        {"row": {"type": "perf", "fields.ram_mb": 32467, "gtime": {"~": 159.327, "tol": 0.01}}}]},
+      {"run": ["log", "index", "{gpu_0711}"]},
+      {"run": ["perf"], "expect": [{"row": {"type": "ram-high", "gtime": {"~": 91.9, "tol": 0.1}}}]},
+      {"run": ["log", "index", "{full_match}"], "max_seconds": 600, "expect": [{"header": {"ram_peak_mb": 22531}}]},
+      {"run": ["perf"], "expect": [{"where": {"type": "ram-high"}, "count": 0}]}]},
+
+    {"id": "P2.15", "title": "#2 without a device loss: the 6:46 a.m. long session is labelled and its patches explained; the 7:11 a.m. #2 and the 3:30 a.m. watchdog-off freeze are not", "steps": [
+      {"run": ["log", "index", "{drain_0646}"]},
+      {"run": ["timeline", "--type", "match", "--type", "patch"], "expect": [
+        {"where": {"type": "match"}, "count": 1},
+        {"row": {"type": "match", "fields.id": "blitz-gpu-drain-no-device-lost", "gtime": {"~": 1260.48, "tol": 0.01}}},
+        {"where": {"type": "patch"}, "count": 2},
+        {"row": {"type": "patch", "fields.name": "SPU stop 0x1300 restart (both loops)", "summary": {"has": "a symptom of a wait elsewhere"}}},
+        {"row": {"type": "patch", "fields.name": "SPU0 wipe slots at job end too", "summary": {"has": "keep it on"}}}]},
+      {"run": ["log", "index", "{gpu_0711}"]},
+      {"run": ["timeline", "--type", "match"], "expect": [
+        {"where": {"fields.id": "blitz-gpu-drain-no-device-lost"}, "count": 0},
+        {"row": {"fields.id": "blitz-gpu-tdr-shader-interpreter"}}]},
+      {"run": ["log", "index", "{watchdog_0330}"]},
+      {"run": ["timeline", "--type", "match"], "expect": [{"where": {"type": "match"}, "count": 0}]}]},
+
+    {"id": "P2.16", "title": "files: the 6:46 a.m. RAM climb comes with two movies, three read bursts and two autosaves; the game's archives stay open", "steps": [
+      {"run": ["log", "index", "{drain_0646}"]},
+      {"run": ["files", "--from", "19:30", "--to", "20:15"], "expect": [
+        {"where": {"type": "movie"}, "count": 2},
+        {"row": {"type": "movie", "fields.path": "/dev_bdvd/PS3_GAME/USRDIR/movies/P_TRA_W.sfd", "gtime": {"~": 1183.191, "tol": 0.01}, "summary": {"has": "(158.9 MB), read 7.1 MB, open 4.5 s"}}},
+        {"row": {"type": "movie", "fields.path": "/dev_bdvd/PS3_GAME/USRDIR/movies/P_TRB_W.sfd"}},
+        {"where": {"type": "reads"}, "count": 3},
+        {"row": {"type": "reads", "fields.reads": 95, "gtime": {"~": 1190.48, "tol": 0.01}}},
+        {"where": {"type": "save"}, "count": 2},
+        {"row": {"type": "save", "fields.call": "cellSaveDataAutoSave2", "gtime": {"~": 1194.205, "tol": 0.01}}}]},
+      {"run": ["files", "--to", "0:05"], "expect": [
+        {"row": {"type": "file", "fields.path": "/dev_hdd0/game/BLUS30203/USRDIR/resimg1.dat", "summary": {"has": "still open at the end of the log"}}}]}]},
+
+    {"id": "P2.17", "title": "mem and warn on a game other than Blitz: Split/Second's RSX fault is traced to shared memory the game unmapped 49.5 s earlier, and RPCS3's trim warning and freeze notice show", "steps": [
+      {"run": ["log", "index", "{split_1528}"]},
+      {"run": ["mem"], "expect": [
+        {"where": {"type": "mem"}, "count": 1},
+        {"row": {"type": "mem", "gtime": {"~": 157.575, "tol": 0.001}, "fields.address": "0x727af000", "fields.unmapped": true,
+                 "line": 110593,
+                 "summary": {"has": "0x727af000 was in shared memory 0x72700000-0x727fffff (1.0 MB) unmapped at 1:48.088 (line 42028) by Loading Thread, 49.5 s before (mapped 1:46.441, line 41968); in RSX I/O map 0x72100000-0x730fffff unmapped at 1:48.087 (line 42009)"}}},
+        {"row": {"type": "frozen", "gtime": {"~": 157.604, "tol": 0.001}, "summary": {"has": "RPCS3 stopped emulation itself, 0.029 s after a fatal error on RSX"}}}]},
+      {"run": ["mem", "--addr", "0x727af000"], "expect": [
+        {"where": {"type": "map"}, "count": 4},
+        {"where": {"type": "unmap"}, "count": 4},
+        {"row": {"type": "unmap", "gtime": {"~": 108.088, "tol": 0.001}, "summary": {"has": "shared memory 0x72700000-0x727fffff (1024 KB, mem_id 0x8084a00) removed"}}}]},
+      {"run": ["timeline", "--type", "warn"], "expect": [
+        {"row": {"type": "warn", "thread": "RSX", "gtime": {"~": 157.569, "tol": 0.001}, "summary": {"has": "Invalidated resource pool has exceeded the desired limit"}}}]},
+      {"run": ["timeline", "--type", "match"], "expect": [
+        {"where": {"type": "match"}, "count": 0}]}]},
+
+    {"id": "P2.18", "title": "header and crash state on Split/Second: title, serial, the database config and GPU settings in the header; main_thread and RSX contexts at the fatal error", "steps": [
+      {"run": ["log", "index", "{split_1528}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"title": "Split/Second", "serial": "BLUS30300", "Write Color Buffers": "true", "Read Color Buffers": "true",
+                    "Strict Texture Flushing": "false", "Multithreaded RSX": "true", "Asynchronous Texture Streaming": "true", "Renderer": "Vulkan"}}]},
+      {"run": ["mem"], "expect": [
+        {"where": {"type": "context"}, "count": 2},
+        {"row": {"type": "context", "thread": "main_thread", "fields.function": "sys_timer_usleep", "summary": {"has": "call stack 0x815658 < 0x821af0 < 0xba10a0"}}},
+        {"row": {"type": "context", "thread": "RSX", "summary": {"has": "GET=0x02c417c, PUT=0x02c417c, REF=0x0000000b; last commands: [002c4134] NV4097_GET_REPORT: 0x01000030 | "}}}]}]},
+
+    {"id": "P2.19", "title": "a silent hang in a game other than Blitz (Saints Row 2): frames unknown, not zero; the calls that stopped and the ones that kept going; the game's own messages; pinned cores", "steps": [
+      {"run": ["log", "index", "{saints_1631}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"title": "Saints Row 2", "serial": "BLUS30201", "frames_per_interval": "unknown: sys_rsx_context_attribute, the frame counter, never reached 30 calls per 10 s (peak 2), so this game does not present frames through it or never rendered"}}]},
+      {"run": ["rate"], "expect": [
+        {"where": {"type": "usage"}, "count": 1},
+        {"row": {"type": "usage", "gtime": {"~": 371.009, "tol": 0.001}, "line": 143215,
+                 "summary": {"has": "Between 6:01.009 and 6:11.009 these calls stopped and never came back (rate before): _sys_lwcond_signal (524/s), sys_memory_get_user_memory_size (30/s), sys_gpio_set (30/s)"}}},
+        {"row": {"type": "usage", "summary": {"has": "sys_mutex_lock (510/s), sys_mutex_unlock (255/s), sys_spu_thread_write_spu_mb (94/s)"}}},
+        {"row": {"type": "rate", "fields.counter": "unverified", "summary": {"has": "frames unknown / 10.00s"}}}]},
+      {"run": ["timeline", "--type", "tty", "--from", "1:40", "--to", "2:20"], "expect": [
+        {"row": {"type": "tty", "thread": "multi_voice thread", "fields.count": 1078, "summary": "Problem creating headset device."}},
+        {"row": {"type": "tty", "gtime": {"~": 139.927, "tol": 0.001}, "summary": {"has": "ps3_gr_flip: TRC 19.6: Avg. FPS below 1 (E=11632 ms)"}}}]},
+      {"run": ["perf", "--from", "6:30", "--to", "6:40"], "expect": [
+        {"row": {"type": "perf", "fields.pinned": 2, "summary": {"has": "(2 of 28 cores at 90% or more: 100%, 93.8%)"}}}]}]},
+    {"id": "P2.20", "title": "frames unknown, not zero, on a game that played normally (ProStreet, 14 minutes)", "steps": [
+      {"run": ["log", "index", "{prostreet_1518}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"frames_per_interval": {"prefix": "unknown: sys_rsx_context_attribute, the frame counter, never reached 30 calls per 10 s"}}}]},
+      {"run": ["rate"], "expect": [
+        {"where": {"type": "rate", "fields.flag": "zero"}, "count": 0}]}]},
+
+    {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
+      {"run": ["index", "{eboot}"]},
+      {"run": ["stuck", "--stacks", "{stacks_1835}", "--log", "{log_1840}", "--eboot", "9498477219171c66212d770895a45399f0672536", "--at", "18:38"],
+       "max_seconds": 5, "expect": [
+        {"header": {"counts.threads": 141, "counts.ppu": 28, "counts.ppu_states.parked": 5, "counts.ppu_states.lock-wait": 1,
+                    "counts.host_lock_wait": 1, "counts.host_wait": 111, "counts.running": 1,
+                    "matches.0.id": "rpcs3-cellaudio-ppu-slot-deadlock"}},
+        {"row": {"name": "main_thread", "ppu_id": "0x1000000", "state": "parked", "hle": "cellAudioPortOpen",
+                 "loop.count": 189, "loop.end": {"~": 90.889, "tol": 0.01}, "last.function": "0x420ed0"}},
+        {"row": {"name": "_cellsurMixerMain", "state": "lock-wait", "hle": "cellAudioGetPortBlockTag"}},
+        {"row": {"name": "cellAudio Thread", "state": "lock-wait"}},
+        {"where": {"state": "parked"}, "count": 5}]}]},
+
+    {"id": "P4.1", "title": "7:46 capture: 2 copies per packet, per-direction counts", "steps": [
+      {"run": ["net", "index", "{cap_1946}"], "expect": [
+        {"header": {"raw": 3766, "unique": 1883, "copies": "2x1883"}},
+        {"row": {"type": "net-flow", "count": 841, "direction": {"has": ":3659"}}},
+        {"row": {"type": "net-flow", "count": 1040, "direction": {"has": ":3659"}}}]},
+      {"run": ["net", "summary", "--from", "19:46:44.000", "--to", "19:47:16.999"], "expect": [
+        {"row": {"type": "net-flow", "count": 764}},
+        {"row": {"type": "net-flow", "count": 930}}]}]},
+    {"id": "P4.2", "title": "7:46 capture: hitches and edge pauses", "steps": [
+      {"run": ["net", "index", "{cap_1946}"]},
+      {"run": ["net", "gaps"], "expect": [
+        {"row": {"type": "net-gap", "seconds": {"~": 0.828, "tol": 0.002}, "wall": {"has": "19:47:13.824"}}},
+        {"row": {"type": "net-gap", "seconds": {"~": 0.517, "tol": 0.002}, "wall": {"has": "19:47:03.262"}}},
+        {"row": {"type": "net-gap", "seconds": {"~": 0.501, "tol": 0.002}, "wall": {"has": "19:47:16.373"}}},
+        {"row": {"type": "net-gap", "seconds": {"~": 0.480, "tol": 0.002}, "wall": {"has": "19:46:48.864"}}},
+        {"row": {"type": "net-pause", "seconds": {"~": 9.171, "tol": 0.002}, "wall": {"has": "19:47:18.627"}}},
+        {"row": {"type": "net-pause", "seconds": {"~": 16.082, "tol": 0.002}, "wall": {"has": "19:47:24.045"}}}]}]},
+    {"id": "P4.3", "title": "7:46 capture: host stops first, both switch to end-of-match packets", "steps": [
+      {"run": ["net", "index", "{cap_1946}"]},
+      {"run": ["net", "seq"], "expect": [
+        {"row": {"offset": 6, "width": 4, "highest": 554, "wall": {"has": "19:47:16.373"}}},
+        {"row": {"offset": 6, "width": 4, "highest": 558, "wall": {"has": "19:47:16.414"}}}]},
+      {"run": ["net", "changes"], "expect": [
+        {"row": {"type": "net-last-steady", "wall": {"has": "19:47:16.373"}}},
+        {"row": {"type": "net-last-steady", "wall": {"has": "19:47:16.807"}}},
+        {"in_order": [{"type": "net-new-kind", "length": 23, "wall": {"has": "19:47:16.523"}},
+                      {"type": "net-new-kind", "length": 12, "kind": 5, "wall": {"has": "19:47:16.557"}},
+                      {"type": "net-new-kind", "length": 23, "wall": {"has": "19:47:16.874"}},
+                      {"type": "net-new-kind", "length": 12, "kind": 5, "wall": {"has": "19:47:16.958"}}]}]}]},
+    {"id": "P4.4", "title": "Q4 capture: guest stops, host keeps sending 5.47 s, no hitch before", "steps": [
+      {"run": ["net", "index", "{cap_q4}"], "expect": [
+        {"header": {"raw": 52752, "unique": 26376, "copies": "2x26376"}},
+        {"row": {"type": "net-flow", "count": 16435}},
+        {"row": {"type": "net-flow", "count": 9941}}]},
+      {"run": ["net", "changes"], "expect": [
+        {"row": {"type": "net-stop", "wall": {"has": "20:33:14.336"}, "reverse_seconds": {"~": 5.469, "tol": 0.002}}},
+        {"row": {"type": "net-stop", "wall": {"has": "20:33:19.805"}}}]},
+      {"run": ["net", "gaps"], "expect": [
+        {"where": {"type": "net-gap"}, "count": 0}]}]},
+    {"id": "P4.5", "title": "7:46 log and capture on one timeline", "steps": [
+      {"run": ["log", "index", "{capture_log}"]},
+      {"run": ["timeline", "--from", "1:44", "--to", "1:48", "--net", "{cap_1946}"], "expect": [
+        {"header": {"clock_precision": {"has": "1 s"}}},
+        {"row": {"type": "teardown", "gtime": {"~": 106.885, "tol": 0.01}}},
+        {"row": {"type": "net-new-kind"}},
+        {"row": {"type": "net-last-steady"}}]}]},
+    {"id": "P4.6", "title": "8:03 p.m. capture (10.8 MB): index under 30 s, cached summary under 2 s", "steps": [
+      {"run": ["net", "index", "{cap_2003}"], "max_seconds": 30, "expect": [
+        {"header": {"raw": 108398, "unique": 54199}}]},
+      {"run": ["net", "summary"], "max_seconds": 2}]},
+    {"id": "P4.7", "title": "raw pktmon .etl converts and matches its pcapng", "steps": [
+      {"run": ["net", "index", "{etl_1959}"], "max_seconds": 120, "expect": [
+        {"header": {"conversion": "pktmon etl2pcap", "raw": 2132, "unique": 1066, "copies": "2x1066"}}]}]},
+
+    {"id": "P5.1", "title": "MCP: why did it freeze at 6:35 p.m.? case folder to cellAudio deadlock", "steps": [
+      {"mcp": "case_open", "case": {"eboot": "{eboot}", "logs": ["{log_1840}"], "stacks": ["{stacks_1835}"]},
+       "max_seconds": 60, "text": ["sha1=9498477219171c66212d770895a45399f0672536", "current log: step4-20261206-1840.log"]},
+      {"mcp": "quiet", "max_seconds": 5, "text": ["main_thread  thread went quiet through end of log", "LR 0x421114 fn 0x420ed0"]},
+      {"mcp": "loops", "max_seconds": 5, "text": ["cellAudioPortOpen", "189  to 1:30.889"]},
+      {"mcp": "stuck", "args": {"at": "18:38"}, "max_seconds": 5, "text": [
+        "MATCH rpcs3-cellaudio-ppu-slot-deadlock", "main_thread 0x1000000 parked  HLE cellAudioPortOpen",
+        "_cellsurMixerMain 0x1000012 lock-wait", "cellAudio Thread host lock-wait"]},
+      {"mcp": "at", "args": {"address": "0x421114"}, "text": ["bl 0x6f972c  ; cellAudioPortOpen [nid]"]}]},
+
+    {"id": "P5.2", "title": "MCP: the 9:04 p.m. join freeze from its log alone (loop, quiet, device lost, audio-loop label in full)", "steps": [
+      {"mcp": "case_open", "case": {"eboot": "{eboot}", "logs": ["{join_freeze}"]}, "max_seconds": 60,
+       "text": ["current log: join-freeze-20261206-210519.log"]},
+      {"mcp": "loops", "text": ["main_thread  cellAudioPortOpen", "6484", "LR 0x421114 fn 0x420ed0"]},
+      {"mcp": "quiet", "text": ["2:35.65", "(21:04:43.6", "quiet main_thread"]},
+      {"mcp": "perf", "text": ["ram-high", "RAM 31049 MB of 32532 MB (95%) in use", "RAM 32467 MB"]},
+      {"mcp": "log_summary", "text": ["PPU Threads=3", "2:47.36", "MATCH blitz-cellaudio-port-loop", "capture a stack dump while it is frozen",
+                                      "not the cause [PPU Threads: 3]", "| fix RPCS3 source change, option B",
+                                      "ram-high Performance Sensor  RAM 31049 MB of 32532 MB (95%) in use"]},
+      {"mcp": "stuck", "text": ["open a case that lists a stack dump"], "expect_error": true}]},
+
+    {"id": "P5.3", "title": "MCP: the Dec 7 clean-copy freeze from its log alone names the SPU race", "steps": [
+      {"mcp": "case_open", "case": {"eboot": "{eboot}", "logs": ["{clean_spu1300}"]}, "max_seconds": 60,
+       "text": ["current log: clean-freeze-20261207-1043-spu1300.log"]},
+      {"mcp": "log_summary", "text": ["MATCH blitz-spu0-spu1-race", "spu-stop RawSPU[0x0000000]  SPU stop code 0x1300 at 0xaba4",
+                                      "SPU0 wipe slots at job end too"]}]},
+    {"id": "P5.4", "title": "MCP: the 6:46 a.m. long-session freeze from its log alone names #2, explains the patches and shows RAM", "steps": [
+      {"mcp": "case_open", "case": {"eboot": "{eboot}", "logs": ["{drain_0646}"]}, "max_seconds": 60,
+       "text": ["current log: freeze-20261206-0646-racefix.log"]},
+      {"mcp": "log_summary", "text": ["MATCH blitz-gpu-drain-no-device-lost", "| workaround Shader Mode \"Async Recompiler (multi-threaded)\"",
+                                      "keep it on; without it #1 comes back", "a symptom of a wait elsewhere"]},
+      {"mcp": "perf", "text": ["ram-high", "RAM 30907 MB of 32532 MB (95%) in use"]},
+      {"mcp": "files", "args": {"from": "19:30", "to": "20:15"}, "text": ["movie cri_dlg  /dev_bdvd/PS3_GAME/USRDIR/movies/P_TRA_W.sfd (158.9 MB)", "95 file reads in 10 s",
+                                                                   "cellSaveDataAutoSave2 BLUS30203"]}]},
+    {"id": "P5.5", "title": "MCP: a game other than Blitz from its log alone: the summary shows RPCS3 stopped emulation after an RSX fault, and mem says whose memory it was", "steps": [
+      {"mcp": "case_open", "case": {"logs": ["{split_1528}"]}, "max_seconds": 60, "text": ["current log: splitsecond-freeze-20261207-1528.log"]},
+      {"mcp": "log_summary", "text": ["frozen RSX  RPCS3 stopped emulation itself", "[PERFORMANCE WARNING] Invalidated resource pool"]},
+      {"mcp": "mem", "text": ["0x727af000 was in shared memory 0x72700000-0x727fffff (1.0 MB) unmapped at 1:48.088 (line 42028) by Loading Thread", "(mapped 1:46.445, line 41987)  [line 110593]"]},
+      {"mcp": "mem", "args": {"address": "0x727af000"}, "text": ["shared memory 0x72700000-0x727fffff (1024 KB, mem_id 0x8084a00) removed  [line 42028]",
+                                                                 "RSX at the fatal error (RSX): state 0x4[w]; FIFO EXEC=0x2c4114, GET=0x02c417c"]},
+      {"mcp": "log_summary", "text": ["title=Split/Second", "serial=BLUS30300", "database_config=applied", "Read Color Buffers=true"]},
+      {"mcp": "log_summary", "text": ["Invalidated resource pool has exceeded the desired limit", "[line 109415]", "sys_mmapper_allocate_shared_memory ×148", "[lines 30837–31517]", "RPCS3 stopped emulation itself", "[line 110594]"]}]},
+    {"id": "P5.6", "title": "MCP: a silent hang in a game other than Blitz from its log alone (Saints Row 2)", "steps": [
+      {"mcp": "case_open", "case": {"logs": ["{saints_1631}"]}, "max_seconds": 60, "text": ["current log: saintsrow2-hang-20261207-1631.log"]},
+      {"mcp": "log_summary", "text": ["frames_per_interval=unknown", "these calls stopped and never came back", "Avg. FPS below 1"]},
+      {"mcp": "rate", "text": ["frames unknown / 10.00s (counter does not track frames in this game)", "kept their pace: sys_net_bnet_select (2704/s)"]},
+      {"mcp": "quiet", "args": {"from": "6:00"}, "text": ["usage PPU Syscall Usage Thread  Between 6:01.009 and 6:11.009"]},
+      {"mcp": "perf", "args": {"from": "6:30", "to": "6:40"}, "text": ["2 of 28 cores at 90% or more"]}]}
+  ]
+}

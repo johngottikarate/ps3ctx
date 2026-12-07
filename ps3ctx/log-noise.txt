@@ -1,0 +1,7 @@
+(?:select|connect).*?(?:EBADF|EINPROGRESS)
+cellAudioInit.*(?:ALREADY|already initialized)
+cellAudioRemoveNotifyEventQueue.*TRANS_EVENT
+_sys_prx_get_module_id_by_name.*UNKNOWN_MODULE
+sceNpInit.*(?:ALREADY|already initialized)
+CFG:.*cfg::try_to_enum_value.*(?:key|keyboard)
+(?:Channel Loop Pattern Detected|Trampoline simplified)

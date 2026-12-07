@@ -1,0 +1,597 @@
+"""MCP server for ps3ctx: the same questions as the CLI, over stdio, with no extra dependencies.
+
+Start it with `python -m ps3ctx mcp`. Each tool runs the matching CLI command in-process and
+returns its plain-text answer, so the CLI and the server always agree. Output stays within a
+line budget (40 lines unless the caller asks for more, up to 400).
+"""
+
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+from . import cli
+from .index import cache_dir
+from .log_cli import Mask
+
+PROTOCOLS = ('2025-06-18', '2025-03-26', '2024-11-05')
+DEFAULT_LINES = 40
+MAX_LINES = 400
+EBOOT = ('.elf', '.self', '.bin')
+CAPTURE = ('.pcapng', '.pcap', '.etl')
+
+INSTRUCTIONS = """ps3ctx answers questions about one PS3 game run in RPCS3: the decrypted EBOOT, the RPCS3 \
+log, packet captures and freeze stack dumps. Start with case_open on a case folder or case.json, then:
+- "Why did it freeze?": log_summary, then quiet (threads that stopped logging) and loops (repeating \
+waits), then timeline around the last activity, then stuck with the case's stack dump.
+- "What is this address?": at or fn (functions, imports and strings are named where the image knows them).
+- Network: net_summary, net_changes, and timeline (it joins the capture to the log on one clock).
+Times are game time from the log (seconds, M:SS or H:MM:SS); addresses are hexadecimal. Answers cite \
+their source ([elf], [heuristic], [nid]); each log event ends with its line in the log as grep -n \
+counts it ([line 123], or [lines 120–180] for a collapsed run), so a report can quote it without reading \
+the log. IPs and user names are masked."""
+
+
+def string(description):
+    return {'type': 'string', 'description': description}
+
+
+def number(description):
+    return {'type': 'number', 'description': description}
+
+
+LINES = {
+    'type': 'integer',
+    'minimum': 1,
+    'maximum': MAX_LINES,
+    'description': f'Line budget for the answer (default {DEFAULT_LINES}).',
+}
+WINDOW = {
+    'from': string('Start of the window, game time (seconds, M:SS or H:MM:SS).'),
+    'to': string('End of the window, game time.'),
+    'thread': string('Only this thread, for example "PPU[0x1000000] main_thread" or a part of the name.'),
+    'log_sha1': string('Use this indexed log instead of the current one.'),
+    'anchor': string('Wall-clock anchor GAME=HH:MM:SS(.f) when the log header time is not precise enough.'),
+}
+
+
+def window_args(a, keys=('from', 'to', 'thread', 'log_sha1', 'anchor')):
+    flags = {'from': '--from', 'to': '--to', 'thread': '--thread', 'log_sha1': '--log-sha1', 'anchor': '--anchor'}
+    out = []
+    for key in keys:
+        if a.get(key) not in (None, ''):
+            out += [flags[key], str(a[key])]
+    return out
+
+
+def optional(a, key, flag):
+    return [flag, str(a[key])] if a.get(key) not in (None, '') else []
+
+
+class Tool:
+    def __init__(self, name, title, description, properties, build, required=(), writes=False):
+        self.name, self.title, self.description = name, title, description
+        self.properties = dict(properties, max_lines=LINES)
+        self.required = list(required)
+        self.build = build
+        self.writes = writes
+
+    def schema(self):
+        return {
+            'name': self.name,
+            'title': self.title,
+            'description': self.description,
+            'inputSchema': {
+                'type': 'object',
+                'properties': self.properties,
+                'required': self.required,
+                'additionalProperties': False,
+            },
+            'annotations': {
+                'title': self.title,
+                'readOnlyHint': not self.writes,
+                'destructiveHint': False,
+                'idempotentHint': True,
+                'openWorldHint': False,
+            },
+        }
+
+
+def timeline_args(a):
+    argv = ['timeline', *window_args(a)]
+    for kind in a.get('types') or []:
+        argv += ['--type', kind]
+    if a.get('around'):
+        argv += ['--around', str(a['around']), str(a.get('around_seconds', 5))]
+    return argv + optional(a, 'capture', '--net')
+
+
+TOOLS = [
+    Tool(
+        'case_open',
+        'Open a case',
+        'Index one run: a case folder or a case.json file listing the EBOOT, RPCS3 logs, captures and stack '
+        'dumps. Indexes everything once (cached by SHA-1) and makes the newest log the current one. '
+        'Run this first.',
+        {'path': string('Case folder or case.json path.')},
+        None,
+        required=['path'],
+        writes=True,
+    ),
+    Tool(
+        'index',
+        'Index one file',
+        'Index a single EBOOT (.elf), RPCS3 log (.log/.txt) or capture (.pcapng/.pcap/.etl) and make it current.',
+        {'path': string('File to index.')},
+        lambda a: (
+            ['index', a['path']]
+            if a['path'].lower().endswith(EBOOT)
+            else ['net', 'index', a['path']]
+            if a['path'].lower().endswith(CAPTURE)
+            else ['log', 'index', a['path']]
+        ),
+        required=['path'],
+        writes=True,
+    ),
+    Tool(
+        'at',
+        'Explain an address',
+        'What is at a PPU address: segment, containing function, import stub, nearby instructions with '
+        'imports and strings named, and callers.',
+        {'address': string('Hexadecimal address, for example 0x10200.')},
+        lambda a: ['at', a['address']],
+        required=['address'],
+    ),
+    Tool(
+        'fn',
+        'Describe a function',
+        'The function containing an address: bounds, every call and string reference inside it, and callers.',
+        {'address': string('Hexadecimal address inside the function.')},
+        lambda a: ['fn', a['address']],
+        required=['address'],
+    ),
+    Tool(
+        'xrefs',
+        'Find references',
+        'Everything that references an address, a string or an import name (calls and TOC-relative loads).',
+        {'target': string('Hexadecimal address, exact string, or import name such as cellGcmInit.')},
+        lambda a: ['xrefs', a['target']],
+        required=['target'],
+    ),
+    Tool(
+        'strings',
+        'Search strings',
+        'Strings in the EBOOT containing this text (case-insensitive), with their addresses.',
+        {'text': string('Text to search for.')},
+        lambda a: ['strings', a['text']],
+        required=['text'],
+    ),
+    Tool(
+        'imports',
+        'List imports',
+        'The import table with names, NIDs, stubs and call counts, optionally for one library.',
+        {'library': string('Library name, for example cellSysutil.')},
+        lambda a: ['imports', *([a['library']] if a.get('library') else [])],
+    ),
+    Tool(
+        'log_summary',
+        'Summarize the log',
+        'Header facts for the current RPCS3 log (title, build, settings, wall clock) and its notable events.',
+        {k: WINDOW[k] for k in ('log_sha1', 'anchor')},
+        lambda a: ['log', 'summary', *window_args(a, ('log_sha1', 'anchor'))],
+    ),
+    Tool(
+        'timeline',
+        'Timeline',
+        'Log events (and capture events when a capture is indexed) on one clock, with repeated lines '
+        'collapsed into loops. Narrow it with from/to, thread, types or around.',
+        dict(
+            WINDOW,
+            types={
+                'type': 'array',
+                'items': {'type': 'string'},
+                'description': 'Event types to keep, for example quiet, loop, error, warn, frozen, mem, rate, usage, tty, spu-stop, match, gpu, net-gap.',
+            },
+            around=string('Event type or game time to center on.'),
+            around_seconds=number('Half-width of the around window in seconds (default 5).'),
+            capture=string('Capture file to join instead of the current one.'),
+        ),
+        timeline_args,
+    ),
+    Tool(
+        'quiet',
+        'Threads that went quiet',
+        'Threads that logged steadily, then stopped while others kept going: the first thing to read for a freeze. '
+        'Also the usage event: the syscalls that stopped for good in one interval, with the ones that fell and the '
+        'ones that kept their pace (some threads still running means a livelock or a wait that never ends).',
+        WINDOW,
+        lambda a: ['quiet', *window_args(a)],
+    ),
+    Tool(
+        'loops',
+        'Repeating loops',
+        'Repeating log patterns per thread (for example one call repeated hundreds of times), with the return address.',
+        WINDOW,
+        lambda a: ['loops', *window_args(a)],
+    ),
+    Tool(
+        'rate',
+        'Rate changes',
+        'Frames per interval, with drop and zero flags, from sys_rsx_context_attribute. When a game never calls it '
+        '30 times in 10 s, it does not flip through it: frames show as unknown, not zero. Also the usage event (the '
+        'syscalls that stopped for good, fell or kept their pace).',
+        WINDOW,
+        lambda a: ['rate', *window_args(a)],
+    ),
+    Tool(
+        'perf',
+        'CPU and RAM',
+        'CPU and RAM samples from RPCS3\'s Performance Sensor about every 10 s (with the cores at 90% or more, '
+        'or the busiest core: a pinned core with the game stopped means a thread is spinning), and ram-high when RAM '
+        'passes 95% of the PC\'s total (re-armed below 90%). The header gives ram_total_mb and ram_peak_mb. Without full, a long log shows '
+        'about 30 evenly spaced samples plus every ram-high and the peak.',
+        WINDOW,
+        lambda a: ['perf', *window_args(a)],
+    ),
+    Tool(
+        'files',
+        'Files, movies, saves and reads',
+        'Files the game opened (path, size, bytes read or written, how long open), movies (video files such as '
+        '.sfd, .usm, .pam, .bik), save-data calls, and bursts of file reads (20 or more sys_fs_read calls per 10 s, '
+        'from the syscall stats). From RPCS3\'s own logging, so it works for any game. Use it with a window to see '
+        'what the game was doing, for example while RAM climbed.',
+        WINDOW,
+        lambda a: ['files', *window_args(a)],
+    ),
+    Tool(
+        'mem',
+        'Memory faults and maps',
+        'For each access violation, which logged shared-memory or RSX I/O mapping held the faulting address and '
+        'whether the game had already unmapped it (and when, by which thread), plus RPCS3\'s notice when it stopped '
+        'emulation itself. With address, every logged map and unmap that covered that guest address. From RPCS3\'s '
+        'own syscall logging, so it works for any game.',
+        dict(WINDOW, address=string('Guest address (hex) to trace, for example the address of an access violation.')),
+        lambda a: ['mem', *window_args(a), *(['--addr', a['address']] if a.get('address') else [])],
+    ),
+    Tool(
+        'log_net',
+        'Network events in the log',
+        'DNS lookups, connects and teardowns that RPCS3 logged.',
+        WINDOW,
+        lambda a: ['net', *window_args(a)],
+    ),
+    Tool(
+        'stuck',
+        'Freeze report',
+        'Each thread at a freeze: state (parked, lock-wait, idle, running), where it is, last log activity and '
+        'any matched known signature. Uses a saved cdb stack dump, or attaches cdb read-only to a running '
+        'RPCS3 by process ID. Without either, uses the stack dump listed in the open case.',
+        {
+            'stacks': string('Saved cdb stack dump (.txt).'),
+            'pid': string('RPCS3 process ID for a live, read-only cdb attach.'),
+            'log': string('RPCS3 log to join instead of the current one.'),
+            'at': string('Wall-clock time of the dump (HH:MM) when the file does not record it.'),
+            'eboot': string('SHA-1 of the indexed EBOOT (defaults to the open case).'),
+        },
+        None,
+    ),
+    Tool(
+        'snapshots',
+        'Saved freeze snapshots',
+        'List saved stuck snapshots, or show one (optionally one thread with its frames).',
+        {
+            'id': string('Snapshot ID or prefix to show; omit to list.'),
+            'thread': string('Thread name, host ID or PPU ID within the snapshot.'),
+        },
+        lambda a: ['snap', 'show', a['id'], *optional(a, 'thread', '--thread')] if a.get('id') else ['snap', 'list'],
+    ),
+    Tool(
+        'net_summary',
+        'Capture summary',
+        'Traffic per direction for the current capture: packets, rates, first and last times, packet kinds.',
+        {'sha1': string('Use this indexed capture instead of the current one.')},
+        lambda a: ['net', 'summary', *optional(a, 'sha1', '--sha1')],
+    ),
+    Tool(
+        'net_changes',
+        'Capture changes',
+        'Where traffic changed: new packet kinds, the last steady stretch, pauses and stops per direction.',
+        {
+            'from': string('Start, wall clock HH:MM:SS or capture seconds.'),
+            'to': string('End.'),
+            'sha1': string('Indexed capture SHA-1.'),
+        },
+        lambda a: [
+            'net',
+            'changes',
+            *optional(a, 'from', '--from'),
+            *optional(a, 'to', '--to'),
+            *optional(a, 'sha1', '--sha1'),
+        ],
+    ),
+    Tool(
+        'net_gaps',
+        'Capture gaps',
+        'Pauses in each direction longer than a minimum.',
+        {
+            'min': number('Minimum gap in seconds.'),
+            'from': string('Start.'),
+            'to': string('End.'),
+            'sha1': string('Indexed capture SHA-1.'),
+        },
+        lambda a: [
+            'net',
+            'gaps',
+            *optional(a, 'min', '--min'),
+            *optional(a, 'from', '--from'),
+            *optional(a, 'to', '--to'),
+            *optional(a, 'sha1', '--sha1'),
+        ],
+    ),
+    Tool(
+        'net_seq',
+        'Sequence counters',
+        'Counters found in the payloads per direction (offset, width, highest value), to spot stalls.',
+        {'sha1': string('Indexed capture SHA-1.')},
+        lambda a: ['net', 'seq', *optional(a, 'sha1', '--sha1')],
+    ),
+]
+BY_NAME = {t.name: t for t in TOOLS}
+
+
+class ToolError(Exception):
+    pass
+
+
+def masked(text):
+    return Mask(cache_dir()).text(text)
+
+
+def run_cli(argv, max_lines=DEFAULT_LINES):
+    """Run one CLI command in-process and return its text, within the line budget."""
+    full = max_lines > DEFAULT_LINES
+    out, err = io.StringIO(), io.StringIO()
+    code = 0
+    with (
+        patch('sys.argv', ['ps3ctx', *argv, *(['--full'] if full else [])]),
+        redirect_stdout(out),
+        redirect_stderr(err),
+    ):
+        try:
+            cli.main()
+        except SystemExit as exc:
+            code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+    if code:
+        message = err.getvalue().strip().splitlines()
+        raise ToolError(message[-1] if message else f'exit status {code}')
+    raw = out.getvalue().rstrip('\n').splitlines()
+    # The CLI's own "More ... with --full" line names a CLI flag; replace it with the budget hint.
+    lines = [line for line in raw if not (line.startswith('More ') and line.endswith('with --full'))]
+    more = len(lines) != len(raw)
+    if len(lines) > max_lines:
+        lines = lines[: max_lines - 1]
+        more = True
+    if more:
+        hint = 'raise max_lines (up to 400)' if max_lines < MAX_LINES else 'narrow it with from/to or thread'
+        lines.append(f'[more results: {hint}]')
+    return '\n'.join(lines) or '(no results)'
+
+
+def expand(value, base):
+    path = Path(os.path.expandvars(value))
+    return path if path.is_absolute() else base / path
+
+
+def read_case(path):
+    """Return the case's files as dict(eboot=Path|None, logs=[...], captures=[...], stacks=[...])."""
+    path = Path(os.path.expandvars(path))
+    if path.is_dir() and not (path / 'case.json').is_file():
+        files = sorted((p for p in path.iterdir() if p.is_file()), key=lambda p: (p.stat().st_mtime, p.name))
+        eboots = [p for p in files if p.suffix.lower() in EBOOT]
+        captures = [p for p in files if p.suffix.lower() in CAPTURE]
+        stems = {p.stem for p in captures if p.suffix.lower() != '.etl'}
+        return dict(
+            eboot=eboots[-1] if eboots else None,
+            logs=[p for p in files if p.suffix.lower() == '.log'],
+            captures=[p for p in captures if not (p.suffix.lower() == '.etl' and p.stem in stems)],
+            stacks=[p for p in files if p.suffix.lower() == '.txt' and 'stack' in p.name.lower()],
+        )
+    if path.is_dir():
+        path = path / 'case.json'
+    if not path.is_file():
+        raise ToolError('Case not found: give a case folder or a case.json file')
+    try:
+        spec = json.loads(path.read_text(encoding='utf-8-sig'))
+    except ValueError as exc:
+        raise ToolError(f'case.json is not valid JSON: {exc}') from None
+    base = path.parent
+    lists = {k: [expand(v, base) for v in spec.get(k, [])] for k in ('logs', 'captures', 'stacks')}
+    return dict(eboot=expand(spec['eboot'], base) if spec.get('eboot') else None, **lists)
+
+
+def case_file():
+    return cache_dir() / 'current-case.json'
+
+
+def open_case(path):
+    case = read_case(path)
+    missing = [
+        str(p.name) for p in [case['eboot'], *case['logs'], *case['captures'], *case['stacks']] if p and not p.is_file()
+    ]
+    if missing:
+        raise ToolError('Case files not found: ' + ', '.join(missing))
+    if not (case['eboot'] or case['logs'] or case['captures']):
+        raise ToolError('The case lists no EBOOT, log or capture')
+    report = []
+    steps = []
+    if case['eboot']:
+        steps.append(('EBOOT', case['eboot'], ['index', str(case['eboot'])]))
+    for p in case['captures']:
+        steps.append(('capture', p, ['net', 'index', str(p)]))
+    for p in case['logs']:  # the last log indexed becomes the current one
+        steps.append(('log', p, ['log', 'index', str(p)]))
+    eboot = sha1(case['eboot']) if case['eboot'] else None
+    for kind, p, argv in steps:
+        text = run_cli(argv, 6)
+        report.append(f'{kind} {p.name}:\n  ' + '\n  '.join(text.splitlines()))
+        if kind == 'log' and eboot:
+            # Remember that this log's game runs this EBOOT, so log answers name functions.
+            run_cli(['log', 'summary', '--eboot', eboot], 1)
+    if case['logs']:
+        report.append(f'current log: {case["logs"][-1].name}')
+    if case['stacks']:
+        report.append('stack dumps: ' + ', '.join(p.name for p in case['stacks']) + ' (stuck uses the newest)')
+    root = cache_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    case_file().write_text(
+        json.dumps(
+            dict(
+                opened=datetime.now().isoformat(timespec='seconds'),
+                eboot=eboot,
+                stacks=[str(p) for p in case['stacks']],
+            )
+        ),
+        encoding='utf-8',
+    )
+    return '\n'.join(report)
+
+
+def sha1(path):
+    digest = hashlib.sha1()
+    with path.open('rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def current_case():
+    return json.loads(case_file().read_text(encoding='utf-8')) if case_file().is_file() else {}
+
+
+def stuck_args(a):
+    case = current_case()
+    argv = ['stuck', *optional(a, 'stacks', '--stacks'), *optional(a, 'pid', '--pid')]
+    if not (a.get('stacks') or a.get('pid')):
+        stacks = case.get('stacks') or []
+        if not stacks:
+            raise ToolError('Give stacks (a saved cdb dump) or pid, or open a case that lists a stack dump')
+        argv += ['--stacks', stacks[-1]]
+    eboot = a.get('eboot') or case.get('eboot')
+    return argv + optional(a, 'log', '--log') + optional(a, 'at', '--at') + (['--eboot', eboot] if eboot else [])
+
+
+def call_tool(name, arguments):
+    tool = BY_NAME.get(name)
+    if tool is None:
+        raise KeyError(name)
+    arguments = dict(arguments or {})
+    unknown = set(arguments) - set(tool.properties)
+    if unknown:
+        raise ToolError('Unknown argument: ' + ', '.join(sorted(unknown)))
+    missing = [k for k in tool.required if arguments.get(k) in (None, '')]
+    if missing:
+        raise ToolError('Missing argument: ' + ', '.join(missing))
+    budget = arguments.pop('max_lines', DEFAULT_LINES)
+    if not isinstance(budget, int) or not 1 <= budget <= MAX_LINES:
+        raise ToolError(f'max_lines must be an integer from 1 to {MAX_LINES}')
+    if name == 'case_open':
+        return open_case(arguments['path'])
+    argv = stuck_args(arguments) if name == 'stuck' else tool.build(arguments)
+    return run_cli(argv, budget)
+
+
+def result(id, value):
+    return {'jsonrpc': '2.0', 'id': id, 'result': value}
+
+
+def error(id, code, message):
+    return {'jsonrpc': '2.0', 'id': id, 'error': {'code': code, 'message': message}}
+
+
+def handle(message):
+    """Return the response for one JSON-RPC message, or None for a notification."""
+    if not isinstance(message, dict) or message.get('jsonrpc') != '2.0' or not isinstance(message.get('method'), str):
+        return error(message.get('id') if isinstance(message, dict) else None, -32600, 'Invalid request')
+    id, method, params = message.get('id'), message['method'], message.get('params') or {}
+    if 'id' not in message:
+        return None  # notifications (initialized, cancelled) need no answer
+    if method == 'initialize':
+        asked = params.get('protocolVersion')
+        from . import __version__
+
+        return result(
+            id,
+            {
+                'protocolVersion': asked if asked in PROTOCOLS else PROTOCOLS[0],
+                'capabilities': {'tools': {'listChanged': False}},
+                'serverInfo': {'name': 'ps3ctx', 'version': __version__},
+                'instructions': INSTRUCTIONS,
+            },
+        )
+    if method == 'ping':
+        return result(id, {})
+    if method == 'tools/list':
+        return result(id, {'tools': [t.schema() for t in TOOLS]})
+    if method == 'tools/call':
+        name = params.get('name')
+        if name not in BY_NAME:
+            return error(id, -32602, f'Unknown tool: {name}')
+        try:
+            text, failed = call_tool(name, params.get('arguments')), False
+        except ToolError as exc:
+            text, failed = masked(str(exc)), True
+        except Exception as exc:  # a bug in ps3ctx: report it to the caller instead of dying
+            text, failed = masked(f'ps3ctx internal error: {type(exc).__name__}: {exc}'), True
+        return result(id, {'content': [{'type': 'text', 'text': text}], 'isError': failed})
+    return error(id, -32601, f'Method not found: {method}')
+
+
+def serve(lines, write):
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            message = json.loads(line)
+        except ValueError:
+            write(error(None, -32700, 'Parse error'))
+            continue
+        if isinstance(message, list):
+            replies = (
+                [r for r in map(handle, message) if r is not None]
+                if message
+                else [error(None, -32600, 'Invalid request')]
+            )
+            if replies:
+                write(replies)
+        else:
+            reply = handle(message)
+            if reply is not None:
+                write(reply)
+
+
+def main(argv=()):
+    if argv:
+        print('usage: python -m ps3ctx mcp   (speaks MCP over stdin/stdout)', file=sys.stderr)
+        return 2
+    # Keep the real stdout for protocol messages only. Anything else that writes to
+    # file descriptor 1 (a child process, a stray print) goes to stderr instead.
+    protocol = io.TextIOWrapper(os.fdopen(os.dup(1), 'wb'), encoding='utf-8', newline='\n')
+    os.dup2(2, 1)
+    sys.stdout = io.TextIOWrapper(os.fdopen(os.dup(2), 'wb'), encoding='utf-8', errors='replace', line_buffering=True)
+
+    def write(reply):
+        protocol.write(json.dumps(reply, ensure_ascii=False) + '\n')
+        protocol.flush()
+
+    serve(io.TextIOWrapper(sys.stdin.buffer, encoding='utf-8', errors='replace'), write)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

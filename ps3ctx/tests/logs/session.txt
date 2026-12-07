@@ -1,0 +1,47 @@
+RPCS3 v0.fixture
+CPU: Test processor
+Operating system: Test platform
+Current Time: 2026-04-01T23:59:00
+Used configuration:
+  PPU Decoder: Interpreter
+  SPU Decoder: Interpreter
+  PPU Threads: 2
+  Shader Mode: Test
+  Thread Scheduler Mode: Test
+  MMIO delay: 4
+·! 0:00:00.000001 SYS: PPU-0123456789abcdef0123456789abcdef01234567
+·A 0:00:00.000002 {Vulkan Device Enumeration Thread} RSX: Found Vulkan-compatible GPU: 'Test GPU' running on driver demo
+·W 0:00:01.000000 {PPU[0x1] Thread (worker) [libnet: 0x1008]} DnsHook: DNS query for alpha.example
+·W 0:00:01.000900 {PPU[0x1] Thread (worker) [libnet: 0x1008]} DnsHook: Solving alpha.example to 192.0.2.1
+·W 0:00:01.002000 {PPU[0x1] Thread (worker) [libnet: 0x1008]} DnsHook: DNS query for beta.example
+·W 0:00:01.002500 {SPU Worker 8} DnsHook: Solving beta.example to 192.0.2.1
+·W 0:00:01.003500 {PPU[0x1] Thread (worker) [libnet: 0x1008]} DnsHook: Solving beta.example to 192.0.2.1
+·W 0:00:02.100000 {PPU[0x1] Thread (worker) [0x2000]} sys_net: sys_net_bnet_connect(s=7)
+·! 0:00:02.100100 {PPU[0x1] Thread (worker) [0x2000]} sys_net: [Native] Attempting to connect on 192.0.2.1:3000
+·E 0:00:02.101000 {PPU[0x1] Thread (worker) [0x2000]} SYS: sys_net_bnet_connect failed EINPROGRESS
+·! 0:00:02.200000 {PPU[0x1] Thread (worker) [0x2000]} sys_net: connected successfully
+·W 0:00:02.500000 {PPU[0x1] Thread (worker)} sys_net: sys_net_bnet_connect(s=11)
+·! 0:00:02.500001 {PPU[0x1] Thread (worker)} sys_net: [Native] Attempting to connect on 192.0.2.1:53
+·! 0:00:02.500002 {PPU[0x1] Thread (worker)} sys_net: [Native] sys_net_bnet_connect: using DNS...
+·W 0:00:02.500100 {PPU[0x1] Thread (worker)} sys_net: sys_net_bnet_close(s=11)
+·W 0:00:03.000000 {PPU[0x1] Thread (worker) [0x2000]} sys_net: sys_net_bnet_connect(s=8)
+·! 0:00:03.000001 {PPU[0x1] Thread (worker) [0x2000]} sys_net: [Native] Attempting to connect on 198.51.100.7:7000
+·! 0:00:10.000000 {PPU Syscall Usage Thread} PPU: PPU Syscall Usage Stats:
+  ⁂ sys_rsx_context_attribute [100]
+·! 0:00:20.000000 {PPU Syscall Usage Thread} PPU: PPU Syscall Usage Stats:
+  ⁂ sys_rsx_context_attribute [110]
+·W 0:00:23.000000 {PPU[0x1] Thread (worker) [0x2000]} sys_net: sys_net_bnet_shutdown(s=8)
+·E 0:00:23.000001 {PPU[0x1] Thread (worker) [0x2000]} sys_net: Socket error ENOTCONN
+·W 0:00:23.000100 {PPU[0x1] Thread (worker) [0x2000]} sys_net: sys_net_bnet_close(s=8)
+·W 0:00:23.000300 {PPU[0x1] Thread (worker) [0x2000]} sys_net: sys_net_bnet_close(s=9)
+·W 0:00:23.000900 {PPU[0x1] Thread (worker) [0x2000]} sys_net: sys_net_bnet_close(s=10)
+·! 0:00:30.000000 {PPU Syscall Usage Thread} PPU: PPU Syscall Usage Stats:
+  ⁂ sys_rsx_context_attribute [0]
+·F 0:00:31.000000 {RSX [0x0040]} RSX: Vulkan device lost (toy fault)
+·E 0:00:32.000000 {SPU Worker 8} TEST: ToyPilot failed [1]
+·E 0:00:33.000000 {SPU Worker 8} TEST: ToyPilot failed [2]
+·U 0:00:34.000000 {Performance Sensor} SYS: Stat: 'toy_lock' failed with toy status [x207]
+·S 0:00:35.000000 SYS: Requesting game to exit...
+·E 0:00:36.000000 SYS: The game did not react to the exit request
+·T 0:00:37.000000 {RSX [0x0040]} SIG: rsx::thread is too sleepy
+· 0:00:38.000000 SYS: Process quit

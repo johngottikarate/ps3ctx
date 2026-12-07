@@ -1,0 +1,32 @@
+ 0  Id: 20.21 Suspend: 1 Teb: 00000000 Unfrozen "PPU[0x100] toy_main"
+ 00 001 002 rpcs3!ppu_thread::cpu_wait+0x8
+ 01 001 002 rpcs3!cpu_thread::test_stopped+0x8
+ 02 001 002 rpcs3!cpu_thread::check_state+0x8
+ 03 001 002 rpcs3!sys_mmapper_search_and_map+0x8
+ 04 001 002 rpcs3!cell_audio_thread::allocate_port+0x8 [C:\src\rpcs3\Emu\Cell\Modules\cellAudio.cpp @ 42]
+ 05 001 002 rpcs3!cellAudioPortOpen+0x8 [C:\src\rpcs3\Emu\Cell\Modules\cellAudio.cpp @ 55]
+ 06 001 002 rpcs3!ppu_func_detail::call+0x8
+ 1  Id: 20.22 Suspend: 1 Teb: 00000000 Unfrozen "PPU[0x101] toy_mixer"
+ 00 001 002 rpcs3!shared_mutex::imp_wait+0x8
+ 01 001 002 rpcs3!shared_mutex::lock_unlock+0x8
+ 02 001 002 rpcs3!lock_audio+0x8
+ 03 001 002 rpcs3!cellAudioGetPortBlockTag+0x8
+ 04 001 002 rpcs3!ppu_module_manager::<lambda_4>::operator()+0x8
+ 2  Id: 20.23 Suspend: 1 Teb: 00000000 Unfrozen "toy audio host"
+ 00 001 002 ntdll!ZwWaitForSingleObject+0x8
+ 00 001 002 rpcs3!shared_mutex::lock+0x8
+ 01 001 002 rpcs3!cell_audio_thread::count_port_buffer_tags+0x8
+ 3  Id: 20.24 Suspend: 1 Teb: 00000000 Unfrozen "PPU[0x102] toy_worker"
+ 00 001 002 rpcs3!atomic_wait_engine::wait+0x8
+ 01 001 002 rpcs3!sys_cond_wait+0x8 [C:\src\rpcs3\Emu\Cell\lv2\sys_cond.cpp @ 42]
+ 02 001 002 rpcs3!<lambda_21>::operator()+0x8
+ 03 001 002 rpcs3!ppu_execute_syscall+0x8
+ 04 001 002 rpcs3!_tempoff+0x8
+ 4  Id: 20.25 Suspend: 1 Teb: 00000000 Unfrozen "PPU[0x103] toy_interrupt"
+ 00 001 002 rpcs3!ppu_interrupt_thread_entry+0x8
+ 5  Id: 20.26 Suspend: 1 Teb: 00000000 Unfrozen "PPU[0x104] toy_exit"
+ 00 001 002 rpcs3!_sys_ppu_thread_exit+0x8
+ 6  Id: 20.27 Suspend: 1 Teb: 00000000 Unfrozen "PPU[0x105] toy_running"
+ 00 001 002 rpcs3!toy_work+0x8
+ 7  Id: 20.28 Suspend: 1 Teb: 00000000 Unfrozen "toy host idle"
+ 00 001 002 ntdll!ZwWaitForSingleObject+0x8

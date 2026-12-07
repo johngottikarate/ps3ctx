@@ -1,0 +1,29 @@
+__pycache__/
+*.pyc
+.ruff_cache/
+*.sqlite
+*.sqlite-*
+*.db
+
+# Game and run files: never commit
+*.log
+*.elf
+*.self
+*.bin
+*.dmp
+*.pcap
+*.pcapng
+*.etl
+EBOOT*
+
+# Local-only config
+case.json
+roles.json
+redact.txt
+acceptance-paths.json
+snapshot-config.json
+.mcp.json
+
+# Private notes
+CODEX-HANDOFF.md
+BLIND-TEST-GRADING*.md

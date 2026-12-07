@@ -1,0 +1,58 @@
+[
+  {
+    "name": "SPU0 wipe slots at job end too",
+    "ppu": "be8c27615beccf058308e16989545a6357027934",
+    "what": "fix for hang #1, the SPU0/SPU1 start-up race (SPU0 STOP 0x1300 at 0xaba4): SPU0's slot wipe also runs when the Master job ends",
+    "status": "keep it on; without it #1 comes back (reproduced twice on Dec 7 on a clean copy)",
+    "see": "handoffs/freeze-handoff-2026-12-06.md (#1)"
+  },
+  {
+    "name": "SPU0 clear helper requests at job end",
+    "ppu": "be8c27615beccf058308e16989545a6357027934",
+    "what": "first attempt (v1) at the #1 fix: clears helper requests when the Master job ends",
+    "status": "failed; replaced by 'SPU0 wipe slots at job end too'",
+    "see": "handoffs/freeze-handoff-2026-12-06.md (#1)"
+  },
+  {
+    "name": "SPU stop 0x1300 restart (both loops)",
+    "ppu": "be8c27615beccf058308e16989545a6357027934",
+    "what": "experiment: turns the SPUs' idle-limit STOP 0x1300 (0xaba4 and 0x75c4) into STOP 0x1000, which the game restarts, and zeroes the idle counter. With it, repeated stop_and_signal(code=0x1000) with 'Missing mutex id=0x0' means an SPU ran out of waiting and was restarted: a symptom of a wait elsewhere, not a new fault",
+    "status": "off since Dec 6; not needed with the SPU0 fix",
+    "see": "handoffs/freeze-handoff-2026-12-06.md (restart patch)"
+  },
+  {
+    "name": "SPU wait limits x8 (both loops)",
+    "ppu": "be8c27615beccf058308e16989545a6357027934",
+    "what": "experiment: multiplies the SPU idle wait limits at 0xaba4 and 0x75c4 by 8",
+    "status": "did not stop #1 (Dec 6, run 5); not needed with the SPU0 fix",
+    "see": "handoffs/freeze-handoff-2026-12-06.md (run 5)"
+  },
+  {
+    "name": "SPU idle watchdog off (both loops)",
+    "ppu": "be8c27615beccf058308e16989545a6357027934",
+    "what": "experiment: sets the SPU idle limit to 0 so the game's zero-limit path keeps waiting instead of stopping. With it, #1 shows no STOP 0x1300 (the SPU keeps waiting), so frames just stop",
+    "status": "a fix candidate from before the race was found; not needed with the SPU0 fix",
+    "see": "handoffs/freeze-handoff-2026-12-06.md (idle watchdog)"
+  },
+  {
+    "name": "Local Blitz AuthService",
+    "ppu": "be8c27615beccf058308e16989545a6357027934",
+    "what": "Rose's online patch: points the game's AuthService URL at a local HTTP server",
+    "status": "needed for online play through the local servers",
+    "see": "handoffs/matchmaking-test.md"
+  },
+  {
+    "name": "Local Blitz Stats HTTP trace",
+    "ppu": "be8c27615beccf058308e16989545a6357027934",
+    "what": "Rose's online patch: points the game's HTTP stats base at loopback TCP 8089",
+    "status": "host side; on the guest it is replaced by 'Guest Blitz Stats HTTP via hostname'",
+    "see": "handoffs/matchmaking-test.md"
+  },
+  {
+    "name": "Guest Blitz Stats HTTP via hostname",
+    "ppu": "be8c27615beccf058308e16989545a6357027934",
+    "what": "guest version of the stats patch: keeps the gamestats.gamespy.com:8089 hostname so the swap list can route it",
+    "status": "guest only",
+    "see": "handoffs/matchmaking-test.md"
+  }
+]

@@ -1,0 +1,222 @@
+"""Stream RPCS3 logs into private, content-addressed timeline databases."""
+
+from collections import namedtuple
+from datetime import datetime
+from functools import lru_cache
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import tempfile
+
+from .index import cache_dir
+
+LINE = re.compile(r'^·([!FEUSWTA]?)\s*(\d+:\d\d:\d\d(?:\.\d+)?)\s+(?:\{([^}]*)\}\s*)?(.*)')
+PPU = re.compile(r'^(PPU|SPU|RawSPU)\[(0x[\da-fA-F]+)\]\s*(?:Thread \((.*?)\)|([^[]*?))\s*(?:\[(.*?)\])?$')
+PATCH = re.compile(r"Applied patch \(hash='[^']*', description='([^']*)'")
+ADDRESS = re.compile(r'(?:(\w+):\s*)?(0x[0-9a-fA-F]+)')
+CONFIG = re.compile(
+    r'^\s*(PPU Decoder|SPU Decoder|PPU Threads|Shader Mode|[^:]*MMIO[^:]*|Thread Scheduler(?: Mode)?|Scheduler):\s*(.+)',
+    re.I,
+)
+# Settings that often decide graphics and SPU timing problems, from the "Used configuration" dump.
+# The first occurrence wins (the Video section's Renderer comes before the Audio one).
+SETTINGS = re.compile(
+    r'^\s*(Renderer|Resolution|Resolution Scale|Frame limit|Write Color Buffers|Write Depth Buffer|Read Color Buffers'
+    r'|Read Depth Buffer|Handle RSX Memory Tiling|Strict Rendering Mode|Strict Texture Flushing|Multithreaded RSX'
+    r'|Force CPU Blit|Disable Blit Engine Upscaling|Asynchronous Texture Streaming|Disable ZCull Occlusion Queries'
+    r'|Accurate SPU DMA|Accurate RSX reservation access|Accurate Cache Line Stores|RSX FIFO Fetch Accuracy'
+    r'|SPU Block Size|SPU XFloat Accuracy|Preferred SPU Threads):\s*(.+)$'
+)
+GAME = ('Title:', 'Serial:', 'Version:')
+USAGE_COUNT = re.compile(r'^\s*⁂\s+(\w+)\s+\[(\d+)\]')
+LOG_CACHE_VERSION = 15
+RAW = namedtuple('Raw', 'line gtime level kind tid thread hle lr addr library channel text')
+SCHEMA = """
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE raw(line INTEGER PRIMARY KEY,gtime REAL,level TEXT,kind TEXT,tid TEXT,thread TEXT,
+ hle INTEGER,lr INTEGER,addr INTEGER,library TEXT,channel TEXT,text TEXT);
+CREATE TABLE events(type TEXT,gtime REAL,wall TEXT,thread TEXT,lr INTEGER,addr INTEGER,
+ summary TEXT,fields TEXT,line INTEGER);
+CREATE TABLE counts(line INTEGER,gtime REAL,syscall TEXT,count INTEGER);
+"""
+
+
+def seconds(value):
+    parts = value.split(':')
+    if not 1 <= len(parts) <= 3 or not re.fullmatch(r'\d+(?::\d+){0,2}(?:\.\d+)?', value):
+        raise ValueError('Expected a game time in seconds, M:SS, or H:MM:SS')
+    result = 0.0
+    for part in parts:
+        result = result * 60 + float(part)
+    return result
+
+
+@lru_cache(maxsize=4096)
+def thread_fields(thread):
+    match = PPU.fullmatch(thread)
+    if match:
+        kind, tid, name, plain, location = match.groups()
+        hle = lr = addr = library = None
+        for label, value in ADDRESS.findall(location or ''):
+            if label == 'HLE':
+                hle = int(value, 16)
+            elif label == 'LR':
+                lr = int(value, 16)
+            else:
+                addr, library = int(value, 16), label or None
+        # Raw SPU threads log as "RawSPU[0x0000000] Thread () [pc]" with an empty name.
+        label = (name or plain or '').strip() or (f'{kind}[{tid}]' if kind == 'RawSPU' else kind)
+        return kind, tid, label, hle, lr, addr, library
+    name = thread.split(' [', 1)[0]
+    kind = name.split(' ', 1)[0]
+    addr = re.search(r'\[(0x[\da-fA-F]+)\]', thread)
+    ident = re.search(r'(?:Worker |TID:\s*)(\d+)$', name)
+    return kind, ident[1] if ident else None, name, None, None, int(addr[1], 16) if addr else None, None
+
+
+def parse(line, n):
+    match = LINE.match(line)
+    if not match:
+        return None
+    level, clock, thread, message = match.groups()
+    channel, sep, text = message.partition(':')
+    h, m, s = clock.split(':')
+    return RAW(
+        n,
+        int(h) * 3600 + int(m) * 60 + float(s),
+        level or '·',
+        *thread_fields(thread or ''),
+        channel.strip() if sep else '',
+        (text if sep else message).strip(),
+    )
+
+
+def header(line, facts):
+    if line.startswith('RPCS3 v'):
+        facts['build'] = line.split('|')[0].strip()
+    elif line.startswith('Operating system:'):
+        facts['os'] = line.partition(':')[2].strip()
+    elif line.startswith('Current Time:'):
+        facts['start'] = datetime.fromisoformat(line.partition(':')[2].strip()).isoformat()
+    elif ' Threads |' in line or line.startswith('CPU:'):
+        facts['cpu'] = line.split('|')[0].removeprefix('CPU:').strip()
+        if m := re.search(r'([\d.]+) GiB RAM', line):
+            facts['ram_total_mb'] = round(float(m[1]) * 1024)
+    else:
+        config = CONFIG.match(line)
+        if config:
+            facts[config[1].strip()] = config[2].strip()
+        elif setting := SETTINGS.match(line):
+            facts.setdefault(setting[1], setting[2].strip())
+
+
+def log_index(path):
+    from .log_events import Detector
+
+    root = cache_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha1()
+    with path.open('rb') as src:
+        for block in iter(lambda: src.read(1 << 20), b''):
+            digest.update(block)
+    key = digest.hexdigest()
+    dest = root / f'log-{key}-v{LOG_CACHE_VERSION}.sqlite'
+    if not dest.exists():
+        fd, tmp = tempfile.mkstemp(dir=root, suffix='.partial')
+        os.close(fd)
+        db = sqlite3.connect(tmp)
+        try:
+            db.executescript(SCHEMA)
+            facts = {'sha1': key}
+            detect = Detector(db, facts)
+            batch = []
+            checked = hashlib.sha1()
+            usage = frame_count = None
+            first = last = None
+            n = 0
+            with path.open('rb') as src:
+                for n, data in enumerate(src, 1):
+                    checked.update(data)
+                    line = data.decode('utf-8-sig' if n == 1 else 'utf-8', 'replace').rstrip('\r\n')
+                    raw = parse(line, n)
+                    if raw is None:
+                        if usage and (m := USAGE_COUNT.match(line)):
+                            count = int(m[2])
+                            db.execute('INSERT INTO counts VALUES (?,?,?,?)', (n, usage.gtime, m[1], count))
+                            if m[1] == 'sys_rsx_context_attribute':
+                                frame_count = count
+                        else:
+                            if n < 10000:
+                                header(line, facts)
+                            detect.block_line(n, line)  # thread-context dumps RPCS3 writes without a log prefix
+                        continue
+                    detect.end_block(raw)
+                    if raw.channel == 'SYS' and raw.text.startswith(GAME):
+                        name, _, value = raw.text.partition(':')
+                        if value.strip():
+                            facts.setdefault(name.lower(), value.strip())
+                    if raw.channel == 'SYS' and raw.text.startswith('Applying database config'):
+                        facts['database_config'] = 'applied (RPCS3 changed settings for this game)'
+                    first = raw.gtime if first is None else min(first, raw.gtime)
+                    last = raw.gtime if last is None else max(last, raw.gtime)
+                    if usage:
+                        detect.rate(usage, frame_count)
+                    usage = raw if raw.thread == 'PPU Syscall Usage Thread' else None
+                    frame_count = None
+                    if 'Found Vulkan-compatible GPU:' in raw.text:
+                        facts['gpu'] = raw.text.partition('GPU:')[2].split(' running on')[0].strip(" '")
+                    if (
+                        raw.channel == 'ppu_loader'
+                        and 'executable hash' in raw.text.lower()
+                        or raw.text.startswith('PPU-')
+                    ) and (m := re.search(r'\bPPU-([a-fA-F0-9]{40})\b', raw.text)):
+                        facts['ppu'] = m[1].lower()
+                    if raw.channel == 'PAT' and (m := PATCH.search(raw.text)):
+                        applied = facts.setdefault('patches', [])
+                        if m[1] not in applied:
+                            applied.append(m[1])
+                    detect.consume(raw)
+                    batch.append(raw)
+                    if len(batch) >= 2048:
+                        db.executemany('INSERT INTO raw VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', batch)
+                        batch.clear()
+            if usage:
+                detect.rate(usage, frame_count)
+            if checked.hexdigest() != key:
+                raise ValueError('Log changed during indexing. Retry after capture finishes.')
+            db.executemany('INSERT INTO raw VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', batch)
+            detect.finish(last or 0)
+            facts.update(
+                lines=n, first=first, last=last, events=db.execute('SELECT count(*) FROM events').fetchone()[0]
+            )
+            db.executemany('INSERT INTO meta VALUES (?,?)', ((k, json.dumps(v)) for k, v in facts.items()))
+            db.execute('CREATE INDEX event_time ON events(gtime)')
+            db.execute('CREATE INDEX event_type ON events(type,gtime)')
+            db.execute('CREATE INDEX raw_time ON raw(gtime)')
+            db.commit()
+            db.close()
+            if not dest.exists():
+                os.replace(tmp, dest)
+        finally:
+            db.close()
+            Path(tmp).unlink(missing_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w', dir=root, delete=False) as marker:
+        marker.write(key)
+    os.replace(marker.name, root / 'current-log')
+    return key
+
+
+def open_log(key=None):
+    root = cache_dir()
+    key = key or (root / 'current-log').read_text().strip()
+    if not re.fullmatch('[0-9a-f]{40}', key):
+        raise ValueError('Invalid log SHA-1')
+    path = root / f'log-{key}-v{LOG_CACHE_VERSION}.sqlite'
+    if not path.exists():
+        raise ValueError('Log cache unavailable. Re-run log index on the source file.')
+    db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)
+    db.row_factory = sqlite3.Row
+    return db
