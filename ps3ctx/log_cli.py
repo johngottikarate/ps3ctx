@@ -35,7 +35,7 @@ TYPES = {
     'net': ('dns', 'connect', 'teardown'),
     'rate': ('rate', 'usage'),
     'perf': ('perf', 'ram-high'),
-    'files': ('missing', 'file', 'movie', 'save', 'reads'),
+    'files': ('note', 'missing', 'file', 'movie', 'save', 'reads'),
     'mem': ('mem', 'frozen', 'context'),
 }
 IP = re.compile(
@@ -923,6 +923,7 @@ def run(args):
                         'context',
                         'usage',
                         'missing',
+                        'note',
                     )
                     and row['fields'].get('level') != 'F'
                 ):  # written by ps3ctx, or a fatal error: must arrive whole

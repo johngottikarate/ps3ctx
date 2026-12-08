@@ -85,8 +85,8 @@ Add `PS3CTX_ONLINE = "1"` to that `env` to turn the known-issues lookup on.
 
 ## How it was tested
 
-- **62 synthetic tests**: `python -m unittest discover -s ps3ctx/tests`.
-- **59 real-file acceptance checks** on Blitz, Split/Second, Saints Row 2, Tales of Xillia, Prototype, Need for Speed: ProStreet and Armored Core 4 logs, an EBOOT, cdb dumps and captures: `python -m ps3ctx.tests.acceptance_local`. Only names, SHA-1s, counts and times are committed; the files stay on the machine that made them, so the checks skip what you do not have. Each new feature is checked by turning it off and watching its check fail.
+- **63 synthetic tests**: `python -m unittest discover -s ps3ctx/tests`.
+- **60 real-file acceptance checks** on Blitz, Split/Second, Saints Row 2, Tales of Xillia, Prototype, Need for Speed: ProStreet and Armored Core 4 logs, an EBOOT, cdb dumps and captures: `python -m ps3ctx.tests.acceptance_local`. Only names, SHA-1s, counts and times are committed; the files stay on the machine that made them, so the checks skip what you do not have. Each new feature is checked by turning it off and watching its check fail.
 - **Blind tests**: a fresh AI session gets only a case folder and the MCP server, and its diagnosis is graded against a key sealed before the run. Every raw-log read it needed became a feature. Seven cases, nineteen runs, 6.5 to 10 out of 10. The latest, the third Prototype run, scored 9 with no raw-log reads: it matched the RPCS3 issue by the same fatal error in its attached logs. See [blind testing](docs/blind-testing.md).
 
 ## Docs
@@ -104,7 +104,7 @@ Never commit logs, EBOOTs, dumps, captures, keys or account data: they hold game
 
 ## Origin and credits
 
-Built by **Jonny** with Claude (Anthropic) while getting *Blitz: The League II* to play online in RPCS3, first inside a private repo (moved here from its commit 02fddb0; the earlier history and pull requests stay there). It stands on RPCS3: its logs, its symbol names and its source.
+Built by **Jonny** with Claude (Anthropic) while getting *Blitz: The League II* to play online in RPCS3, first inside a private repo (moved here from its commit 02fddb0; the earlier history and pull requests stay there). It stands on RPCS3: its logs, its symbol names and its source. The offline checks for causes outside RPCS3's code (the `note` events) follow the ones RPCS3's support bot ([RPCS3/discord-bot](https://github.com/RPCS3/discord-bot), LGPL-2.1) points out in logs; they are written anew here, with no code copied.
 
 ## License
 

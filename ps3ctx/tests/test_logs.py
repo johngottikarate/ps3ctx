@@ -144,6 +144,84 @@ class LogTests(unittest.TestCase):
         self.assertIn(f'1.0 s before the first fatal error, game file not found: {disc}w.001', header['fatal'])
         self.assertTrue(header['missing_game_files'].startswith('1 split game file part(s) not found'))
 
+    def test_offline_checks_for_causes_outside_rpcs3(self):
+        """Lines RPCS3 writes for a damaged dump, missing licenses or firmware, broken caches or saves, a failing
+        drive, a save state, a hooked tool or a problem install folder: each one note, the folder never shown."""
+        ppu = '{PPU[0x1000000] Thread (main_thread) [0x00123456]} '
+        cases = {
+            'edat-hash': '·E 0:00:01.000000 {main_thread} LDR: EDAT: Block at offset 0x10 has invalid hash!',
+            'self-decrypt': '·E 0:00:01.000000 SYS: SELF: Failed to decrypt SELF data',
+            'npdrm-verify': '·E 0:00:01.000000 LDR: Failed to verify npd file',
+            'dlc-license': "·E 0:00:01.000000 SYS: Failed to decrypt '/dev_hdd0/home/00000001/exdata/UP0001-X.edat'",
+            'bad-format': '·F 0:00:01.000000 SYS: Invalid or unsupported file format: /dev_hdd0/x/EBOOT.BIN',
+            'corrupt-iso': '·E 0:00:01.000000 SYS: Corrupt ISO file',
+            'iso-key': '·E 0:00:01.000000 SYS: ISO: init: Failed to open, or missing, key file',
+            'firmware': '·E 0:00:01.000000 SYS: PS3 firmware is not installed or the installed firmware is invalid.',
+            'storage-crc': '·E 0:00:01.000000 SYS: Error (e=0x17): file::read',
+            'savestate': '·! 0:00:01.000000 SYS: Booting savestate from gamelist per user request...',
+            'save-remove': '·E 0:00:01.000000 SYS: Failed to remove save data directory: /dev_hdd0/home/00000001/savedata/X',
+            'hdd0-write': "·E 0:00:01.000000 SYS: Failed to install trophy '/dev_hdd0/home/00000001/trophy/NPWR0' (No space)",
+            'obs-hook': '·F 0:00:01.000000 ' + ppu + 'SYS: Access violation in graphics-hook64.dll',
+            'bandicam-hook': '·F 0:00:01.000000 ' + ppu + 'SYS: Access violation in bdcamvk64.dll',
+            'cache-null': '·F 0:00:01.000000 {rsx::thread} RSX: Verification failed: file is null',
+            'cache-jit': '·F 0:00:01.000000 ' + ppu + 'PPU: Null function (JIT) called at 0x123456',
+            'save-psf': '·F 0:00:01.000000 ' + ppu + 'SYS: Unexpected value (in file psf.cpp:120)',
+        }
+        for note, line in cases.items():
+            with self.subTest(note):
+                log = self.path / f'{note}.txt'
+                log.write_text('·! 0:00:00.400000 SYS: Title: Some Game\n' + line, encoding='utf-8')
+                query('log', 'index', str(log))
+                rows = query('timeline', '--type', 'note')['results']
+                self.assertEqual([r['fields']['id'] for r in rows], [note])
+                self.assertIn(rows[0]['fields']['cause'], query('log', 'summary')['header']['checks'])
+        # The cache named after the failing thread
+        log = self.path / 'null.txt'
+        log.write_text('·F 0:00:01.000000 {rsx::thread} RSX: Verification failed: file is null', encoding='utf-8')
+        query('log', 'index', str(log))
+        self.assertIn('the shader cache', query('timeline', '--type', 'note')['results'][0]['summary'])
+        # A crash on the line right after a save-data call names the save; one later in the run does not.
+        save = '·W 0:00:05.000000 ' + ppu + 'cellSaveData: cellSaveDataAutoLoad2(version=0, dirName=\u201cBLUS00001SAVE\u201d, errDialog=0)'
+        for name, gap, found in [('next', [], True), ('later', ['·! 0:00:09.000000 SYS: something else'] * 3, False)]:
+            with self.subTest(name):
+                log = self.path / f'save-{name}.txt'
+                crash = '·F 0:00:05.000100 ' + ppu + 'SYS: Segfault reading location 0x0'
+                log.write_text('\n'.join([save, *gap, crash]), encoding='utf-8')
+                query('log', 'index', str(log))
+                rows = query('timeline', '--type', 'note')['results']
+                self.assertEqual(any('directory BLUS00001SAVE' in r['summary'] for r in rows), found)
+        # Where RPCS3 is installed: categories only, never the folder's path (it names the user).
+        for folder, said in [
+            ('C:/Program Files/RPCS3', 'Program Files'),
+            ('D:', "drive's root folder"),
+            ('C:/Users/someone/OneDrive/Emulators/RPCS3', 'file-sync folder (OneDrive)'),
+            ('C:/Users/someone/AppData/Local/Temp/Rar$EXa1234.5/rpcs3', 'WinRAR archive'),
+            ('C:/Games/RPCS3', None),
+        ]:
+            with self.subTest(folder):
+                log = self.path / 'install.txt'
+                log.write_text(
+                    f'·! 0:00:00.165279 Compat: Finished reading database from file: {folder}//GuiConfigs/compat_database.dat',
+                    encoding='utf-8',
+                )
+                query('log', 'index', str(log))
+                header = query('log', 'summary')['header']
+                notes = query('timeline', '--type', 'note')['results']
+                shown = json.dumps([header, notes])
+                self.assertNotIn('someone', shown)
+                if said:
+                    self.assertIn(said, header['install'])
+                    self.assertEqual([r['fields']['id'] for r in notes], ['install'])
+                else:
+                    self.assertEqual(header['install'], 'no problem with where RPCS3 is installed')
+                    self.assertEqual(notes, [])
+        # An ordinary log has none of them.
+        log = self.path / 'plain.txt'
+        log.write_text('·! 0:00:00.400000 SYS: Title: Some Game\n·E 0:00:01.000000 SYS: Failed to open file', encoding='utf-8')
+        query('log', 'index', str(log))
+        self.assertEqual(query('timeline', '--type', 'note')['results'], [])
+        self.assertNotIn('checks', query('log', 'summary')['header'])
+
     def test_frame_counter_in_load_bursts_is_unknown(self):
         # A game that calls sys_rsx_context_attribute only while loading: one or a few bursts among zeros.
         for name, counts, kept in [

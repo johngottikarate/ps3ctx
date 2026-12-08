@@ -36,7 +36,10 @@ message) without reading the file.
 - "Did RPCS3 stop on an error?": log_summary's fatal= line gives each fatal error with its file and function, \
 when RPCS3 stopped emulation, the threads whose state it wrote then (timeline types ["context"]: for \
 the failing thread, the instruction that likely faulted and registers pointing at text), and a part of a split game \
-file the game could not find just before (timeline types ["missing"]: an incomplete game copy).
+file the game could not find just before (timeline types ["missing"]: an incomplete game copy). Its checks= \
+line names causes outside RPCS3's code that the log shows (a damaged dump, a missing license or firmware, a \
+corrupted cache or save, a screen recorder's hook in the crash, RPCS3 in a problem folder; timeline types ["note"]), \
+and install= says whether RPCS3's folder is a problem.
 - "Is it a known bug?": known_issues reads the RPCS3 issues on GitHub that name the game, with their state, \
 opening text and newest comments, and the fatal errors in logs attached to the first open ones, marked when they fail \
 in the same function as this run; a match rests on evidence like that, not on the description alone. \
@@ -214,7 +217,7 @@ TOOLS = [
             types={
                 'type': 'array',
                 'items': {'type': 'string'},
-                'description': 'Event types to keep, for example quiet, loop, error, warn, frozen, mem, context, missing, rate, usage, tty, spu-stop, match, gpu, net-gap. '
+                'description': 'Event types to keep, for example quiet, loop, error, warn, frozen, mem, context, missing, note, rate, usage, tty, spu-stop, match, gpu, net-gap. '
                 'raw gives the parsed source lines themselves: with thread and a short window, a thread\'s last lines before a hang. '
                 'SPU recompiler notes (SPU block is a loop, GETLLAR or PUTLLC pattern, Building function) are marked: they describe '
                 'code being compiled, not code running or stuck.',

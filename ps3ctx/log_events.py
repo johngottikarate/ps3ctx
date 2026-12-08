@@ -74,6 +74,121 @@ FAULT = re.compile(r'Access violation (reading|writing) location ' + HEX)
 CONTEXT_LINES = 5000
 CONTEXT_HEAD = re.compile(r"^(.+)'s thread context:$")
 STACK_FRAME = re.compile(r'^(?:> from )?(0x[0-9a-fA-F]+) \((?:0x[0-9a-fA-F]+\) called|sp=)')
+# Offline checks for causes outside RPCS3's own code, the kind RPCS3's support bot points out: a damaged or
+# incomplete game copy, missing firmware or licenses, corrupted caches or saves, a broken storage read, and tools
+# that hook into RPCS3. Each is a line RPCS3 writes; the wording is ps3ctx's. (id, kind, pattern, what it means)
+NOTE_LINES = [
+    (
+        'edat-hash',
+        'game copy',
+        re.compile(r'EDAT: Block at offset 0x[0-9a-fA-F]+ has invalid hash'),
+        'a game data file (EDAT) failed its hash check: the game copy or its DLC is damaged (re-dump or re-download)',
+    ),
+    (
+        'self-decrypt',
+        'game copy',
+        re.compile(r'SELF: Failed to (?:decrypt|load SELF)|Failed to decrypt SELF'),
+        'RPCS3 could not decrypt a game executable: its license (.rap) is missing or corrupted, or the dump is '
+        'encrypted or damaged',
+    ),
+    (
+        'npdrm-verify',
+        'game copy',
+        re.compile(r'Failed to verify (?:sce|npd) file'),
+        'a game executable failed verification: its license or the file is bad, and the PPU recompiler may crash',
+    ),
+    (
+        'dlc-license',
+        'license',
+        re.compile(r"Failed to decrypt '[^']*exdata[^']*\.edat'"),
+        'a DLC file could not be decrypted: its license is missing, and DLC without a license can crash the game',
+    ),
+    (
+        'bad-format',
+        'game copy',
+        re.compile(r'Invalid or unsupported file format:'),
+        'RPCS3 could not boot the file: the dump is encrypted or damaged',
+    ),
+    ('corrupt-iso', 'game copy', re.compile(r'Corrupt ISO file'), 'the ISO file is corrupted (re-dump it)'),
+    (
+        'iso-key',
+        'game copy',
+        re.compile(r'Failed to open, or missing, key file'),
+        "the disc's decryption key file is missing",
+    ),
+    (
+        'firmware',
+        'firmware',
+        re.compile(r'PS3 firmware is not installed|do you have the PS3 firmware installed'),
+        'the PS3 firmware is missing or corrupted (install the official firmware)',
+    ),
+    (
+        'storage-crc',
+        'storage',
+        re.compile(r'\(e=0x17\): file::read'),
+        'Windows reported a CRC error reading a file (error 0x17): a failing drive or cable, or a damaged file',
+    ),
+    (
+        'savestate',
+        'savestate',
+        re.compile(r'Booting savestate from gamelist'),
+        'the game was booted from a save state, not from a clean boot',
+    ),
+    (
+        'save-remove',
+        'save data',
+        re.compile(r'Failed to remove save data'),
+        'RPCS3 could not remove save data: the save may be corrupted',
+    ),
+    (
+        'hdd0-write',
+        'save data',
+        re.compile(r"Failed to (?:remove|install) [^']*'[^']*/dev_hdd0/[^']*' \("),
+        'RPCS3 could not write trophy or save files under dev_hdd0: they may be corrupted',
+    ),
+]
+# Fatal errors whose text names the cause: (id, kind, test on the text and the failing thread, what it means)
+NOTE_FATALS = [
+    (
+        'obs-hook',
+        'hooked tool',
+        lambda t, th: 'graphics-hook64.dll' in t,
+        "the crash is inside OBS's game-capture hook (graphics-hook64.dll): update or remove OBS",
+    ),
+    (
+        'bandicam-hook',
+        'hooked tool',
+        lambda t, th: 'bdcamvk64.dll' in t,
+        "the crash is inside Bandicam's Vulkan hook (bdcamvk64.dll): update or remove Bandicam",
+    ),
+    (
+        'cache-null',
+        'cache',
+        lambda t, th: 'file is null' in t,
+        'a cached file was empty ("file is null"): the {cache} cache may be corrupted (remove it in RPCS3)',
+    ),
+    (
+        'cache-jit',
+        'cache',
+        lambda t, th: 'Null function' in t and 'JIT' in t,
+        'a compiled function was missing ("Null function", JIT): the {cache} cache may be corrupted (remove it)',
+    ),
+    (
+        'save-psf',
+        'save data',
+        lambda t, th: 'psf.cpp' in t or 'invalid map<K, T>' in t or 'savedata' in th.lower(),
+        "the fatal error is in reading save data (a PARAM.SFO or a save-data thread): the game's save data is likely corrupted",
+    ),
+    (
+        'save-segfault',
+        'save data',
+        lambda t, th: False,  # set in fatal_notes: a crash on the line right after a cellSaveData call
+        'a segfault right after a save-data call on directory {dir}: that save may be corrupted',
+    ),
+]
+# Where RPCS3 is installed, from the path of its compatibility database (the path itself is never shown).
+INSTALL = re.compile(r'(?:Finished reading database from file|Database file not found): (.*)compat_database\.dat')
+SYNC_FOLDERS = ('onedrive', 'dropbox', 'google drive', 'googledrive', 'icloud', 'icloud drive', 'mega', 'pcloud', 'box')
 GPR = re.compile(r'^(r\d{1,2})\s*: (0x[0-9a-fA-F]+)(?:\s+-> "(.*)")?')
 # A printed instruction: [address]  four bytes: mnemonic operands
 DISASM = re.compile(r'^\[([0-9a-fA-F]{8})\]\s+(?:[0-9a-fA-F]{2} ){3}[0-9a-fA-F]{2}:\s+(\S+)\s*(.*?)\s*$')
@@ -131,6 +246,8 @@ class Detector:
         self.open_files = {}
         self.opened_paths = {}  # path -> (first open row, last open row)
         self.missing = {}  # game path -> first row that did not find it
+        self.notes = {}  # note id -> [row, count, text, kind]
+        self.last_save_dir = None  # (row, dirName) of the latest cellSaveData call
         self.ram_high = False
         self.sample = None
         self.history = deque()
@@ -674,7 +791,14 @@ class Detector:
             opened = self.open_files.pop(closed[1], None)
             if opened and opened[1] == closed[2]:
                 self.file(opened, row.gtime, int(closed[3], 16), int(closed[4], 16))
+        for note, kind, pattern, text in NOTE_LINES:
+            if pattern.search(msg):
+                self.note(note, kind, row, text)
+        if (install := INSTALL.search(msg)) and 'install' not in self.facts:
+            self.install(row, install[1])
         if row.channel == 'cellSaveData' and (save := SAVE.match(msg)):
+            if save[2]:
+                self.last_save_dir = (row, save[2])
             where = f' {save[2]}' if save[2] else ''
             self.emit('save', row, f'{save[1]}{where}', call=save[1], dir=save[2])
         if row.channel == 'PAT' and (applied := PATCH_LINE.search(msg)):
@@ -703,6 +827,8 @@ class Detector:
             state[2] = row.gtime
         if row.level == 'F':
             self.last_fatal = row
+        if row.level == 'F':
+            self.fatal_notes(row)
         if row.level in ('F', 'E') and self.traced < 20 and 'Access violation' in msg:
             self.traced += 1
             self.trace_fault(row)
@@ -736,6 +862,46 @@ class Detector:
                 state = self.errors[signature] = [row, 0, row.gtime]
             state[1] += 1
             state[2] = row.gtime
+
+    def note(self, note, kind, row, text):
+        state = self.notes.get(note)
+        if state:
+            state[1] += 1
+        else:
+            self.notes[note] = [row, 1, text, kind]
+
+    def fatal_notes(self, row):
+        """Causes a fatal error's own text names (a hooked tool, an empty cache file, a bad PARAM.SFO)."""
+        thread = row.thread or ''
+        cache = 'shader' if thread.startswith('rsx') or thread == 'RSX' else 'SPU' if row.kind == 'SPU' else 'PPU'
+        for note, kind, test, text in NOTE_FATALS:
+            if test(row.text, thread):
+                self.note(note, kind, row, text.format(cache=cache))
+        save = self.last_save_dir
+        crash = 'Segfault' in row.text or 'Access violation' in row.text or not row.text.strip(' :')
+        if crash and save and 0 < row.line - save[0].line <= 2:
+            self.note('save-segfault', 'save data', row, NOTE_FATALS[-1][3].format(dir=save[1]))
+
+    def install(self, row, folder):
+        """Where RPCS3 runs from, as categories only: the folder path names the user, so it is never shown."""
+        folder = folder.replace('\\', '/').rstrip('/')
+        if folder.lower().endswith('/guiconfigs'):
+            folder = folder[: -len('/guiconfigs')].rstrip('/')
+        parts = [p for p in folder.split('/') if p]
+        lower = [p.lower() for p in parts]
+        found = []
+        if any(p in ('program files', 'program files (x86)') for p in lower):
+            found.append('RPCS3 is under Program Files, whose permissions get in the way: move it to its own folder')
+        if len(parts) == 1 and parts[0].endswith(':'):
+            found.append("RPCS3 is in a drive's root folder: put it in a folder of its own")
+        sync = next((p for p in parts if p.lower() in SYNC_FOLDERS or p.lower().endswith('sync') or p.startswith('OneDrive - ')), None)
+        if sync:
+            found.append(f'RPCS3 is in a file-sync folder ({sync}), which can lose or change its files')
+        if any(p.startswith('Rar$') for p in parts):
+            found.append('RPCS3 runs from inside a WinRAR archive: extract all its files first')
+        self.facts['install'] = '; '.join(found) if found else 'no problem with where RPCS3 is installed'
+        for text in found:
+            self.note('install', 'install folder', row, text)
 
     def console(self, row, text):
         """The game's own console output. One event per burst of the same message from one thread."""
@@ -1098,6 +1264,13 @@ class Detector:
             self.facts['tty_not_stored'] = self.tty_dropped
         self.frames_trusted()
         self.missing_parts()
+        for note, (row, count, text, kind) in self.notes.items():
+            self.emit('note', row, f'{kind}: {text}' + (f' (x{count})' if count > 1 else ''), id=note, cause=kind, count=count)
+        if self.notes:
+            self.facts['checks'] = (
+                '; '.join(f'{kind}: {text}' for row, count, text, kind in self.notes.values())
+                + ' (timeline types ["note"])'
+            )
         self.syscall_stops()
         for (channel, _), (row, count, end) in self.warns.items():
             self.emit('warn', row, row.text, channel=channel, count=count, end=end)

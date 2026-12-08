@@ -374,6 +374,13 @@
     {"id": "P2.31", "title": "no network call unless network use is on: known_issues on the Prototype log says it was skipped and gives the links to search by hand", "steps": [
       {"run": ["log", "index", "{proto_0408}"], "offline": true},
       {"mcp": "known_issues", "offline": true, "expect_error": true, "text": ["skipped: needs --online", "PS3CTX_ONLINE=1", "https://github.com/RPCS3/rpcs3/issues?q=is%3Aissue+BLUS30145"]}]},
+    {"id": "P2.32", "title": "the support-bot style checks stay quiet on real logs without those causes: RPCS3's folder read from its database line and judged fine, and no note events (Armored Core 4, Prototype)", "steps": [
+      {"run": ["log", "index", "{ac4_0530}"]},
+      {"run": ["log", "summary"], "expect": [{"header": {"install": "no problem with where RPCS3 is installed"}}]},
+      {"run": ["timeline", "--type", "note"], "expect": [{"count": 0}]},
+      {"run": ["log", "index", "{proto_0408}"]},
+      {"run": ["log", "summary"], "expect": [{"header": {"install": "no problem with where RPCS3 is installed"}}]},
+      {"run": ["timeline", "--type", "note"], "expect": [{"count": 0}]}]},
     {"id": "P2.28", "title": "frames unknown, not zero, when the frame counter only fires in a load burst (Armored Core 4: a 50-second log with one burst of 363, and a 17-minute log of normal play with nine scattered intervals over 30)", "steps": [
       {"run": ["log", "index", "{ac4_0530}"]},
       {"run": ["log", "summary"], "expect": [
