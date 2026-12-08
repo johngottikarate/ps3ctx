@@ -127,6 +127,48 @@ def annotate(image, row):
 
 POOL = re.compile(r'^(.*\.W?)\d+$')  # worker pools such as SPUW.3 and RSX.W12
 END_MARGIN = 12  # seconds: the syscall stats and the performance sensor log about every 10 s
+THREAD_ID = re.compile(r'0x[0-9a-fA-F]+')
+# Notes the SPU recompiler writes while it compiles a task: they describe code, not code running or stuck.
+SPU_COMPILER = re.compile(
+    r'^(?:\[0x[0-9a-fA-F]+\] )?(?:New SPU block compiled|Precompiling fallthrough|SPU block is a loop'
+    r'|Postponed r\d+ store|PUTLLC(?:16)? [Pp]attern|GETLLAR pattern|Reduced loop pattern|SPU Block Dump'
+    r'|Building function|At 0x[0-9a-fA-F]+: indirect branch)'
+)
+COMPILER_NOTE = ' (SPU recompiler note: about code being compiled, not a sign it runs or is stuck)'
+
+
+def clip(text, limit):
+    """Shorten a long line in the middle, so its end (often the error or the result) survives."""
+    if len(text) <= limit:
+        return text
+    tail = limit // 3
+    return text[: limit - tail - 3] + ' … ' + text[-tail:]
+
+
+def thread_spec(spec):
+    """--thread as (part of a name, thread id): 'main', '0x1000010', 'PPU[0x1000000] main_thread'.
+    Several threads can share a name (seven CThreads), so an id picks one."""
+    if not spec:
+        return None, None
+    found = THREAD_ID.search(spec)
+    if not found:
+        return spec, None
+    rest = spec[: found.start()] + spec[found.end() :]
+    rest = re.sub(r'\b(?:PPU|SPU|RawSPU|Thread)\b|[\[\](){}]', ' ', rest, flags=re.IGNORECASE)
+    return ' '.join(rest.split()) or None, hex(int(found[0], 16))
+
+
+def thread_sql(spec):
+    """SQL conditions and values for --thread on a table with thread and line columns."""
+    name, tid = thread_spec(spec)
+    clauses, values = [], []
+    if name:
+        clauses.append('instr(lower(thread),lower(?))>0')
+        values.append(name)
+    if tid:
+        clauses.append('line IN (SELECT line FROM raw WHERE tid=?)')
+        values.append(tid)
+    return clauses, values
 
 
 def threads_view(db, args, mask, base):
@@ -144,6 +186,8 @@ def threads_view(db, args, mask, base):
               FROM raw {}) GROUP BY kind,tid,thread"""
     last_sql = 'SELECT kind,tid,thread,max(line),text FROM raw {} GROUP BY kind,tid,thread'
 
+    want_name, want_tid = thread_spec(args.thread)
+
     def grouped(where, values):
         groups = {}
         gaps = {(r[0], r[1], r[2]): r[3:] for r in db.execute(gap_sql.format(where), values)}
@@ -152,7 +196,9 @@ def threads_view(db, args, mask, base):
             r = dict(r)
             gap, gap_from, gap_line = gaps.get((r['kind'], r['tid'], r['thread'])) or (None, None, None)
             last_text = texts.get((r['kind'], r['tid'], r['thread']))
-            if args.thread and args.thread.lower() not in (r['thread'] or '').lower():
+            if want_name and want_name.lower() not in (r['thread'] or '').lower():
+                continue
+            if want_tid and r['tid'] != want_tid:
                 continue
             name = r['thread'] or r['kind'] or '?'
             pool = None if args.full else POOL.match(name)
@@ -178,9 +224,11 @@ def threads_view(db, args, mask, base):
                     gap_from=gap_from,
                     gap_line=gap_line,
                     last_text=last_text,
+                    ids=[r['tid']],
                 )
                 continue
             g['threads'] += 1
+            g['ids'].append(r['tid'])
             g['lines'] += r['lines']
             if g['tid'] != r['tid']:
                 g['tid'] = None
@@ -202,7 +250,11 @@ def threads_view(db, args, mask, base):
         g['gtime'] = g['last']
         g['thread'] = mask.text(g['thread'])
         g['latest'] = mask.text(g['latest'])
-        g['last_text'] = mask.text(g['last_text'] or '')[:160]
+        g['last_text'] = clip(mask.text(g['last_text'] or ''), 160)
+        g['compiler_note'] = bool(SPU_COMPILER.match(g['last_text']))
+        ids = g.pop('ids')
+        if g['threads'] > 1 and all(i and i.startswith('0x') for i in ids):
+            g['ids'] = sorted(ids, key=lambda i: int(i, 16))
         g['line'] = g['first_line']
         # The silence after the last line, when it runs to the end of the log: compare it with longest_gap.
         end = log_end if args.stop is None else min(log_end, args.stop)
@@ -260,7 +312,12 @@ def threads_view(db, args, mask, base):
             )
         if g['silent_to_end'] is not None:
             quiet += f"; then silent {g['silent_to_end']:.1f} s to the end"
-        last_text = f'; last: {g["last_text"][:100]}' if g['last_text'] else ''
+        last_text = f'; last: {clip(g["last_text"], 110)}' if g['last_text'] else ''
+        if g['compiler_note']:
+            last_text += COMPILER_NOTE
+        if g.get('ids'):
+            shown_ids = g['ids'][:8]
+            latest += ', ids ' + ', '.join(shown_ids) + (' …' if len(g['ids']) > 8 else '')
         print(
             f"{where(g['last'])} thread {ident(g)}  {g['lines']} lines from {clock(g['first'])} to {clock(g['last'])}"
             f'{latest}{quiet}{last_text} [{span}]'
@@ -274,7 +331,7 @@ def threads_view(db, args, mask, base):
         print('More threads available with --full')
     print(
         "A thread's own source lines: timeline with --thread NAME --type raw (a window keeps it short); "
-        'loops collapses its repeated calls.'
+        'loops collapses its repeated calls. Threads that share a name: pick one by its id (--thread 0x1000010).'
     )
 
 
@@ -423,14 +480,13 @@ def search_view(db, args, mask, base):
     """Log lines containing a text (case ignored), identical lines from one thread collapsed into one row."""
     conditions = ["instr(lower(channel || ': ' || text), lower(?)) > 0"]
     params = [args.text]
-    for clause, value in [
-        ('gtime>=?', args.start),
-        ('gtime<=?', args.stop),
-        ('instr(lower(thread),lower(?))>0', args.thread),
-    ]:
+    for clause, value in [('gtime>=?', args.start), ('gtime<=?', args.stop)]:
         if value is not None:
             conditions.append(clause)
             params.append(value)
+    clauses, values = thread_sql(args.thread)
+    conditions += clauses
+    params += values
     sql = f"""SELECT thread, level, channel, text, count(*) AS count, min(gtime) AS first, max(gtime) AS last,
                      min(line) AS line, max(line) AS last_line
               FROM raw WHERE {' AND '.join(conditions)} GROUP BY thread, level, channel, text ORDER BY first, line"""
@@ -438,6 +494,7 @@ def search_view(db, args, mask, base):
     for r in db.execute(sql, params):
         row = dict(r)
         row.update(type='search', gtime=row['first'], text=mask.text(row['text'] or ''))
+        row['compiler_note'] = row['channel'] == 'SPU' and bool(SPU_COMPILER.match(row['text']))
         rows.append(row)
     total = sum(r['count'] for r in rows)
     if args.json:
@@ -457,7 +514,10 @@ def search_view(db, args, mask, base):
         repeat = f" ×{r['count']} to {clock(r['last'])}" if r['count'] > 1 else ''
         span = f"lines {r['line']}–{r['last_line']}" if r['last_line'] > r['line'] else f"line {r['line']}"
         thread = r['thread'] or '-'
-        print(f"{clock(r['first'])} ({wall}) {level}{thread}  {r['channel']}: {r['text'][:200]}{repeat} [{span}]")
+        note = COMPILER_NOTE if r['compiler_note'] else ''
+        print(
+            f"{clock(r['first'])} ({wall}) {level}{thread}  {r['channel']}: {clip(r['text'], 200)}{repeat}{note} [{span}]"
+        )
     if limit is not None and len(rows) > limit:
         print(f'{len(rows) - limit} more distinct lines with --full, or narrow with --from/--to/--thread')
 
@@ -502,10 +562,14 @@ def select(db, args, summary):
             center = found[0]
         width = seconds(width.lstrip('±+').removesuffix('s'))
         start, stop = center - width, center + width
-    for clause, value in [('gtime>=?', start), ('gtime<=?', stop), ('instr(lower(thread),lower(?))>0', args.thread)]:
+    for clause, value in [('gtime>=?', start), ('gtime<=?', stop)]:
         if value is not None:
             conditions.append(clause)
             params.append(value)
+    clauses, values = thread_sql(args.thread)
+    conditions += clauses
+    params += values
+    where_params = list(params)  # the window's values, repeated for each table joined below
     where = ' AND '.join(conditions) or '1'
     types = tuple(args.type or TYPES.get(args.command, ()))
     derived = 'SELECT type,gtime,thread,lr,addr,summary,fields,line FROM events WHERE ' + where
@@ -542,13 +606,13 @@ def select(db, args, summary):
         if 'raw' not in types:
             raw += " AND level='F'"
         derived += ' UNION ALL ' + raw
-        params.extend(params[: len(conditions)])
+        params.extend(where_params)
     if args.command == 'timeline' and (not types or 'snapshot' in types):
         derived += ' UNION ALL SELECT * FROM snapshot_events WHERE ' + where
-        params.extend(params[: len(conditions)])
+        params.extend(where_params)
     if args.command == 'timeline' and (not types or any(t.startswith('net-') for t in types)):
         derived += ' UNION ALL SELECT * FROM capture_events WHERE ' + where
-        params.extend(params[: len(conditions)])
+        params.extend(where_params)
         if types:
             derived += ' AND type IN (' + ','.join('?' for _ in types) + ')'
             params.extend(types)
@@ -567,7 +631,7 @@ def select(db, args, summary):
     if args.command == 'perf' and not args.full:
         # Fit a long session in one answer: about 30 evenly spaced samples, every ram-high and the peak.
         sql = "SELECT count(*) FROM events WHERE type='perf' AND " + where
-        (count,) = db.execute(sql, params[: len(conditions)]).fetchone()
+        (count,) = db.execute(sql, where_params).fetchone()
         stride = max(1, -(-count // 30))
         derived = f"""SELECT type,gtime,thread,lr,addr,summary,fields,line FROM
           (SELECT *, row_number() OVER (PARTITION BY type ORDER BY gtime) - 1 AS n,
@@ -662,9 +726,15 @@ def run(args):
                     'context',
                     'usage',
                 ):  # written by ps3ctx and must arrive whole
-                    row['summary'] = row['summary'][:180]
+                    row['summary'] = clip(row['summary'], 180)
+                if (
+                    row['type'] == 'raw'
+                    and row['fields'].get('channel') == 'SPU'
+                    and SPU_COMPILER.match(row['summary'])
+                ):
+                    row['summary'] += COMPILER_NOTE
                 if 'last_message' in row['fields']:
-                    row['fields']['last_message'] = row['fields']['last_message'][:160]
+                    row['fields']['last_message'] = clip(row['fields']['last_message'], 160)
                 if args.json:
                     print((',' if i else '') + json.dumps(row), end='')
                 else:

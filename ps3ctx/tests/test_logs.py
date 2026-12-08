@@ -639,6 +639,52 @@ class LogTests(unittest.TestCase):
         self.assertIn("RPCS3's first usage list is at 0:20.000 [line 10]", text)
         self.assertIn('sys_timer_usleep first listed (90 so far)', text)
 
+    def test_thread_ids_long_lines_and_spu_compiler_notes(self):
+        one = '{PPU[0x1000009] Thread (CThread) [0x00b34804]} '
+        two = '{PPU[0x1000010] Thread (CThread) [0x00b34804]} '
+        main_t = '{PPU[0x1000000] Thread (main_thread) [0x00b34804]} '
+        long_error = "Trophy: Failed to copy TROPUSR.DAT from '" + 'a/' * 80 + "' to 'b' (error=Not found)"
+        lines = [
+            'Current Time: 2026-04-01T12:00:00',
+            f'·! 0:00:01.000000 {one}cellSaveData: first CThread',
+            f'·E 0:00:02.000000 {two}{long_error}',
+            f'·! 0:00:03.000000 {main_t}sys_timer: sys_timer_usleep(sleep_time=100)',
+            '·! 0:00:04.000000 {SpursKernel0} SPU: [0x06f38] GETLLAR pattern entry point',
+            '·! 0:00:04.500000 {SpursKernel0} SPU: SPU block is a loop at [0x06f10 -> 0x06f54]',
+        ]
+        log = self.path / 'ids.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        # An id picks one of the threads that share a name; with a name, both must match.
+        raw = query('timeline', '--thread', 'PPU 0x1000010', '--type', 'raw')['results']
+        self.assertEqual([r['line'] for r in raw], [3])
+        self.assertEqual(
+            [
+                r['line']
+                for r in query('timeline', '--thread', 'PPU[0x1000000] main_thread', '--type', 'raw')['results']
+            ],
+            [4],
+        )
+        self.assertEqual(query('timeline', '--thread', 'PPU[0x1000000] CThread', '--type', 'raw')['results'], [])
+        self.assertEqual(
+            [r['line'] for r in query('timeline', '--thread', '0x1000010', '--type', 'error')['results']], [3]
+        )
+        self.assertEqual([r['line'] for r in query('search', 'CThread', '--thread', '0x1000009')['results']], [2])
+        group = {r['thread']: r for r in query('threads')['results']}['CThread']
+        self.assertEqual((group['threads'], group['ids']), (2, ['0x1000009', '0x1000010']))
+        self.assertEqual([r['tid'] for r in query('threads', '--thread', '0x1000010')['results']], ['0x1000010'])
+        # A long line keeps its end.
+        error = query('timeline', '--type', 'error')['results'][0]['summary']
+        self.assertTrue(error.endswith("(error=Not found)"), error)
+        self.assertIn(' … ', error)
+        self.assertLessEqual(len(error), 180)
+        # SPU recompiler notes are marked as notes about compiling, wherever they show.
+        spu = [r for r in query('timeline', '--type', 'raw', '--thread', 'SpursKernel0')['results']]
+        self.assertTrue(all('SPU recompiler note' in r['summary'] for r in spu), spu)
+        self.assertTrue({r['thread']: r for r in query('threads')['results']}['SpursKernel0']['compiler_note'])
+        self.assertTrue(query('search', 'GETLLAR')['results'][0]['compiler_note'])
+        self.assertFalse(query('search', 'usleep')['results'][0]['compiler_note'])
+
     def test_header_game_and_settings_and_crash_state_at_a_fatal_error(self):
         main = '{PPU[0x1000000] Thread (main_thread) [0x0061c00c]} '
         rsx = '{RSX [0x02c417c]} '

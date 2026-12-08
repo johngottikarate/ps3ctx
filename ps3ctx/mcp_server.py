@@ -61,7 +61,10 @@ LINES = {
 WINDOW = {
     'from': string('Start of the window, game time (seconds, M:SS or H:MM:SS).'),
     'to': string('End of the window, game time.'),
-    'thread': string('Only this thread, for example "PPU[0x1000000] main_thread" or a part of the name.'),
+    'thread': string(
+        'Only this thread: any part of its name (case ignored), or its id such as 0x1000010 when several threads '
+        'share a name, or both, for example "PPU[0x1000000] main_thread".'
+    ),
     'log_sha1': string('Use this indexed log instead of the current one.'),
     'anchor': string('Wall-clock anchor GAME=HH:MM:SS(.f) when the log header time is not precise enough.'),
 }
@@ -203,7 +206,9 @@ TOOLS = [
                 'type': 'array',
                 'items': {'type': 'string'},
                 'description': 'Event types to keep, for example quiet, loop, error, warn, frozen, mem, rate, usage, tty, spu-stop, match, gpu, net-gap. '
-                'raw gives the parsed source lines themselves: with thread and a short window, a thread\'s last lines before a hang.',
+                'raw gives the parsed source lines themselves: with thread and a short window, a thread\'s last lines before a hang. '
+                'SPU recompiler notes (SPU block is a loop, GETLLAR or PUTLLC pattern, Building function) are marked: they describe '
+                'code being compiled, not code running or stuck.',
             },
             around=string('Event type or game time to center on.'),
             around_seconds=number('Half-width of the around window in seconds (default 5).'),

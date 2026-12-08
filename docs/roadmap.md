@@ -1,6 +1,10 @@
 # Roadmap
 
-## Open gaps (from the case 6 rerun, 8.5/10)
+## Open gaps
+
+None known. The gaps from the case 6 rerun (8.5/10) are closed: `--thread` takes a thread id, long lines keep their end, and SPU recompiler notes are marked. Next: a third run of case 6.
+
+### Closed in this round (from the case 6 rerun)
 
 - **A thread by its id.** Seven threads are called CThread; `timeline` with thread `PPU 0x1000010` found nothing, because the filter matches names only.
 - **The end of long lines.** Event and search rows are cut at 180–200 characters, so the trophy error lost its "(error=Not found)"; the session read the line from the log.
