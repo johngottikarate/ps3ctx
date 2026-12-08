@@ -4,7 +4,11 @@
 
 Case 8's rerun scored 9.5; its half point is closed below. Next: `missing` covers only split-file parts, so look for other strong signs of a damaged game copy without flagging probes. Then: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds.
 
-### Closed in this round (from case 5 with known issues off, run 23, 9/10, no raw-log reads)
+### Closed in this round (from case 4 with known issues off, run 24, 9/10, one raw-log read)
+
+- **A blank line before a fatal error.** `timeline` raw showed the fatal's first line (`VM: ` at 109416) empty, with nothing saying the 1,176 lines up to the `·F` line were the thread-context dump that `context` events read, so the session read them from the file. That line now names the dump's threads, its lines and the tool that reads it; dumps written without a fatal error, and RPCS3's TTY copy at exit, say what they are too.
+
+### Closed before it (from case 5 with known issues off, run 23, 9/10, no raw-log reads)
 
 - **Whether a last line means anything.** `threads` gave each thread's final and longest silences, and the session read RSX's last shader compile as "a new scene was about to be drawn"; RSX had been quiet longer before. Each final silence now says whether it is the longest (where the thread stopped) or usual for that thread (its last line marks nothing).
 - **Background loops.** `loops` gave the headset loop's span, and the session still advised unplugging the headset "to rule it out". A loop that ran 60 s or more before the game's calls stopped, at the same pace after, is now marked as background: it is not what stopped the game.

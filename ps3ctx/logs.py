@@ -54,7 +54,7 @@ USAGE_COUNT = re.compile(r'^\s*⁂\s+(\w+)\s+\[(\d+)\]')
 PAD = re.compile(
     r"^(?:gui_pad_thread: )?Pad (\d+): device='.*', handler=([^,]+), VID=(0x[0-9a-fA-F]+), PID=(0x[0-9a-fA-F]+)"
 )
-LOG_CACHE_VERSION = 24
+LOG_CACHE_VERSION = 26
 RAW = namedtuple('Raw', 'line gtime level kind tid thread hle lr addr library channel text')
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -161,6 +161,19 @@ def pads(found):
     return '; '.join(used) + (f'; {empty} more ports empty (Null)' if empty else '')
 
 
+def unprefixed_notes(db, described, total):
+    """An empty message line whose next lines have no log prefix says what they are (RPCS3 writes thread-context
+    dumps and the game's TTY output that way), so a timeline of raw lines does not show it blank."""
+    for (line,) in db.execute("SELECT line FROM raw WHERE text=''").fetchall():
+        text = described.get(line)
+        if text is None:
+            end = (db.execute('SELECT min(line) FROM raw WHERE line>?', (line,)).fetchone()[0] or total + 1) - 1
+            if end <= line:
+                continue
+            text = f'(the message continues without a log prefix: lines {line + 1}–{end})'
+        db.execute('UPDATE raw SET text=? WHERE line=?', (text, line))
+
+
 def log_index(path):
     from .log_events import Detector
 
@@ -255,6 +268,7 @@ def log_index(path):
             if found := ports[True] or ports[False]:
                 facts['Pads'] = pads(found)
             detect.finish(last or 0)
+            unprefixed_notes(db, detect.unprefixed, n)
             facts.update(
                 lines=n, first=first, last=last, events=db.execute('SELECT count(*) FROM events').fetchone()[0]
             )

@@ -76,6 +76,14 @@ FAULT = re.compile(r'Access violation (reading|writing) location ' + HEX)
 # Thread contexts RPCS3 writes (without a log prefix) when a thread hits a fatal error.
 CONTEXT_LINES = 5000
 CONTEXT_HEAD = re.compile(r"^(.+)'s thread context:$")
+
+
+def context_label(name):
+    """A thread-context dump's thread as the log names it elsewhere: main_thread, not PPU[0x1000000] main_thread."""
+    label = name.split('] ', 1)[1] if name.startswith(('PPU[', 'SPU[')) and '] ' in name else name
+    return 'RSX' if label == 'rsx::thread' else label
+
+
 STACK_FRAME = re.compile(r'^(?:> from )?(0x[0-9a-fA-F]+) \((?:0x[0-9a-fA-F]+\) called|sp=)')
 # Offline checks for causes outside RPCS3's own code, the kind RPCS3's support bot points out: a damaged or
 # incomplete game copy, missing firmware or licenses, corrupted caches or saves, a broken storage read, and tools
@@ -264,6 +272,7 @@ class Detector:
         self.maps = []
         db.execute(MAPS_SCHEMA)
         self.last_row, self.block, self.block_from = None, [], None
+        self.unprefixed = {}  # line of an empty message -> what the lines after it, without a log prefix, are
         self.tty, self.tty_kept, self.tty_dropped = {}, 0, 0
 
     def emit(self, kind, row, summary, **fields):
@@ -566,7 +575,10 @@ class Detector:
         """A prefixed line ends the block. Thread contexts written just before a fatal error are its crash state."""
         block, start = self.block, self.block_from
         self.block, self.last_row = [], row
-        if not block or row.level != 'F' or row.gtime - start.gtime > 1:
+        fatal = bool(block) and row.level == 'F' and row.gtime - start.gtime <= 1
+        if block and start.text == '':
+            self.describe_block(start, row, block, fatal)
+        if not fatal:
             return
         sections, name = {}, None
         for n, line in block:
@@ -578,6 +590,21 @@ class Detector:
         for name, lines in sections.items():
             self.context(start, row, name, lines)
 
+    def describe_block(self, start, row, block, fatal):
+        """Say what follows an empty message line, so a timeline of raw lines does not show it blank."""
+        span = f'lines {start.line + 1}–{row.line - 1}'
+        names = list(dict.fromkeys(context_label(m[1].strip()) for _, s in block if (m := CONTEXT_HEAD.match(s))))
+        who = ', '.join(names[:4]) + (f' and {len(names) - 4} more' if len(names) > 4 else '')
+        if names and fatal:
+            text = f'(thread-context dump for {who} at the fatal error: {span}; timeline types ["context"] reads it)'
+        elif names:
+            text = f'(thread-context dump for {who}, no fatal error after it: {span}; ps3ctx reads these only at one)'
+        elif any(s.strip() == 'Accumulated RPCS3 TTY:' for _, s in block):
+            text = f"(RPCS3's copy of the game's TTY output: {span})"
+        else:
+            text = f'(the message continues without a log prefix: {span})'
+        self.unprefixed[start.line] = text
+
     def context(self, start, fatal, name, lines):
         text = [line for _, line in lines]
         state = next((s.split('State:', 1)[1].strip() for s in text if 'State:' in s), None)
@@ -586,8 +613,7 @@ class Detector:
         stack = [int(m[1], 16) for s in text if (m := STACK_FRAME.match(s))] if not name.startswith('rsx') else []
         fifo = [s.removeprefix('FIFO: ') for s in text if s.startswith('FIFO: ')]
         commands = [(int(m[1], 16), m[2].strip()) for s in text if (m := FIFO_CMD.match(s))]
-        label = name.split('] ', 1)[1] if name.startswith(('PPU[', 'SPU[')) and '] ' in name else name
-        label = 'RSX' if label == 'rsx::thread' else label
+        label = context_label(name)
         if label == fatal.thread:
             parts = [f"{label}'s state at its own fatal error: {state}"]
         else:

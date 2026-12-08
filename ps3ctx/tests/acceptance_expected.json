@@ -248,7 +248,7 @@
       {"run": ["timeline", "--type", "match"], "expect": [
         {"where": {"type": "match"}, "count": 0}]}]},
 
-    {"id": "P2.18", "title": "header and crash state on Split/Second: title, serial, the database config and GPU settings in the header; main_thread and RSX contexts at the fatal error", "steps": [
+    {"id": "P2.18", "title": "header and crash state on Split/Second: title, serial, the database config and GPU settings in the header; main_thread and RSX contexts at the fatal error, and the dump's first line saying what follows it", "steps": [
       {"run": ["log", "index", "{split_1528}"]},
       {"run": ["log", "summary"], "expect": [
         {"header": {"title": "Split/Second", "serial": "BLUS30300", "Write Color Buffers": "true", "Read Color Buffers": "true",
@@ -256,7 +256,8 @@
       {"run": ["mem"], "expect": [
         {"where": {"type": "context"}, "count": 2},
         {"row": {"type": "context", "thread": "main_thread", "fields.function": "sys_timer_usleep", "summary": {"has": "call stack 0x815658 < 0x821af0 < 0xba10a0"}}},
-        {"row": {"type": "context", "thread": "RSX", "summary": {"has": "GET=0x02c417c, PUT=0x02c417c, REF=0x0000000b; last commands: [002c4134] NV4097_GET_REPORT: 0x01000030 | "}}}]}]},
+        {"row": {"type": "context", "thread": "RSX", "summary": {"has": "GET=0x02c417c, PUT=0x02c417c, REF=0x0000000b; last commands: [002c4134] NV4097_GET_REPORT: 0x01000030 | "}}}]},
+      {"run": ["timeline", "--thread", "RSX", "--type", "raw", "--from", "2:37.57", "--to", "2:37.58"], "expect": [{"row": {"type": "raw", "line": 109416, "summary": "(thread-context dump for main_thread, RSX at the fatal error: lines 109417–110592; timeline types [\"context\"] reads it)"}}]}]},
 
     {"id": "P2.19", "title": "a silent hang in a game other than Blitz (Saints Row 2): frames unknown, not zero; the calls that stopped and the ones that kept going; the game's own messages; pinned cores", "steps": [
       {"run": ["log", "index", "{saints_1631}"]},
@@ -309,6 +310,7 @@
         {"row": {"syscall": "sys_event_queue_receive", "rate": {"~": 97, "tol": 1}, "before": {"~": 936, "tol": 1}}}]},
       {"run": ["timeline", "--thread", "multi_voice", "--type", "raw", "--from", "6:00", "--to", "6:00.1"], "expect": [
         {"row": {"type": "raw", "line": 142143, "summary": {"has": "Detected headset device"}}}]},
+      {"run": ["timeline", "--thread", "main_thread", "--type", "raw", "--from", "0:43.23", "--to", "0:43.24", "--full"], "expect": [{"row": {"type": "raw", "line": 15159, "summary": "(thread-context dump for main_thread, no fatal error after it: lines 15160–15323; ps3ctx reads these only at one)"}}]},
       {"run": ["loops", "--full"], "expect": [
         {"row": {"type": "loop", "thread": "multi_voice thread", "fields.call": "sys_event_queue_create", "fields.background": true,
                  "fields.pace_before": {"~": 6.3, "tol": 0.2}, "fields.pace_after": {"~": 6.4, "tol": 0.2},
@@ -558,7 +560,8 @@
       {"mcp": "mem", "args": {"address": "0x727af000"}, "text": ["shared memory 0x72700000-0x727fffff (1024 KB, mem_id 0x8084a00) removed  [line 42028]",
                                                                  "RSX's state at its own fatal error: 0x4[w]; FIFO EXEC=0x2c4114, GET=0x02c417c"]},
       {"mcp": "log_summary", "text": ["title=Split/Second", "serial=BLUS30300", "database_config=applied", "Read Color Buffers=true"]},
-      {"mcp": "log_summary", "text": ["Invalidated resource pool has exceeded the desired limit", "[line 109415]", "sys_mmapper_allocate_shared_memory ×148", "[lines 30837–31517]", "RPCS3 stopped emulation itself", "[line 110594]"]}]},
+      {"mcp": "log_summary", "text": ["Invalidated resource pool has exceeded the desired limit", "[line 109415]", "sys_mmapper_allocate_shared_memory ×148", "[lines 30837–31517]", "RPCS3 stopped emulation itself", "[line 110594]"]},
+      {"mcp": "timeline", "args": {"from": "2:37.4", "to": "2:37.61", "thread": "RSX", "types": ["raw"]}, "text": ["(thread-context dump for main_thread, RSX at the fatal error: lines 109417–110592; timeline types [\"context\"] reads it)  [line 109416]"]}]},
     {"id": "P5.6", "title": "MCP: a silent hang in a game other than Blitz from its log alone (Saints Row 2)", "steps": [
       {"mcp": "case_open", "case": {"logs": ["{saints_1631}"]}, "max_seconds": 60, "text": ["current log: saintsrow2-hang-20261207-1631.log"]},
       {"mcp": "log_summary", "text": ["frames_per_interval=unknown", "these calls stopped and never came back", "Avg. FPS below 1"]},

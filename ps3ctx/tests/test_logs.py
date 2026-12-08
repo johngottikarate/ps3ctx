@@ -927,10 +927,26 @@ class LogTests(unittest.TestCase):
             'FIFO: EXEC=0x2c4114, GET=0x02c417c, PUT=0x02c417c, REF=0x0000000b',
             f'·F 0:00:09.000100 {rsx}VM: Access violation reading location 0x727af000 (unmapped memory)',
             '·! 0:00:12 {Performance Sensor} PERF: sample',
+            '·! 0:00:13.000000 {Emulation Join Thread} SYS: ',
+            'Accumulated RPCS3 TTY:',
+            '',
+            'game says hello',
+            '·! 0:00:13.100000 {Emulation Join Thread} SYS: All CPU threads have been stopped.',
         ]
         log = self.path / 'context.txt'
         log.write_text('\n'.join(lines), encoding='utf-8')
         query('log', 'index', str(log))
+        # The empty first line of each block without a log prefix says what follows it.
+        raw = {r['line']: r['summary'] for r in query('timeline', '--type', 'raw', '--full')['results']}
+        self.assertEqual(
+            raw[11],
+            '(thread-context dump for main_thread, no fatal error after it: lines 12–20; ps3ctx reads these only at one)',
+        )
+        self.assertEqual(
+            raw[22],
+            '(thread-context dump for main_thread, RSX at the fatal error: lines 23–41; timeline types ["context"] reads it)',
+        )
+        self.assertEqual(raw[44], "(RPCS3's copy of the game's TTY output: lines 45–47)")
         header = query('log', 'summary')['header']
         self.assertEqual(
             {
