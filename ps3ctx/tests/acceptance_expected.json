@@ -605,10 +605,13 @@
       {"mcp": "known_issues", "text": ["in:title \"PROTOTYPE\"", "#19465 open, names BLUS30145", "newest 3 of",
         "Attached logs that end in the same fatal error: #19465 (",
         "(the same function as this log)", "https://github.com/RPCS3/rpcs3/issues/19465"]}]},
-    {"id": "P5.14", "title": "MCP: the negative control from its log alone: the missing map part with the fatal error, the fault's likely instruction, and a plain answer from fn when the case has no EBOOT", "steps": [
+    {"id": "P5.14", "title": "MCP: the negative control from its log alone: the missing map part with the fatal error, the fault's likely instruction, and a plain answer from fn when the case has no EBOOT; the missing part names disc_files and whether it is on, and a lookup that is off says the disc check is on", "steps": [
       {"mcp": "case_open", "case": {"logs": ["{ac4_0530}"]}, "max_seconds": 120, "text": ["current log: armoredcore4-missingfile-20261208-0530.log"]},
       {"mcp": "log_summary", "text": ["1.0 s before the first fatal error, game file not found: /dev_bdvd/PS3_GAME/USRDIR/bind/world/m710_world.001", "missing_game_files=1 split game file part(s)"]},
       {"mcp": "timeline", "args": {"types": ["context", "missing"]}, "text": ["main_thread's state at its own fatal error", "lwz r0,0x2c(r31) at 0x5e67c8", "the part after m710_world.000"]},
-      {"mcp": "fn", "args": {"address": "0x5e6800"}, "expect_error": true, "text": ["No EBOOT is indexed", "timeline types [\"context\"]"]}]}
+      {"mcp": "fn", "args": {"address": "0x5e6800"}, "expect_error": true, "text": ["No EBOOT is indexed", "timeline types [\"context\"]"]},
+      {"mcp": "timeline", "online": "disc", "args": {"types": ["missing"]}, "text": ["To tell a file this dump lost from one the disc never had, disc_files (CLI `disc`) checks it against the disc's own file list; that check is on here"]},
+      {"mcp": "known_issues", "online": "disc", "expect_error": true, "text": ["skipped: needs --online", "Network use is on here for the disc check (disc, MCP disc_files)."]},
+      {"mcp": "log_summary", "online": "0", "text": ["[line 35039]; to tell a file this dump lost from one the disc never had", "it needs network use for the disc check (PS3CTX_ONLINE=disc), which is off here"]}]}
   ]
 }

@@ -353,7 +353,10 @@ class IssueTests(unittest.TestCase):
             self.assertFalse(online.enabled())
             os.environ['PS3CTX_ONLINE'] = 'disc'  # one feature: the disc check on, the known-issue lookup off
             self.assertEqual((online.enabled('disc'), online.enabled('issues')), (True, False))
-            self.assertIn('PS3CTX_ONLINE=issues turns on only this', refused())
+            said = refused()
+            self.assertIn('PS3CTX_ONLINE=issues turns on only this', said)
+            # Off for the lookup is not off for everything: the disc check is named as on.
+            self.assertIn('Network use is on here for the disc check (disc, MCP disc_files).', said)
             self.assertEqual(calls, [])
             with redirect_stdout(io.StringIO()):
                 online.main(['disc'])

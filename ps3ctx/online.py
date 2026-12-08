@@ -79,10 +79,21 @@ HOW = (
 )
 
 
+NAMES = {'issues': 'the known-issue lookup (issues, MCP known_issues)', 'disc': 'the disc check (disc, MCP disc_files)'}
+
+
+def others_on(feature):
+    """The other network features that are on, so a feature that is off is not read as all of them off."""
+    on = [NAMES[f] for f in FEATURES if f != feature and enabled(f)]
+    return f" Network use is on here for {' and '.join(on)}." if on else ''
+
+
 def require(what, feature):
     """Stop before a network call when network use is off for this feature."""
     if not enabled(feature):
-        raise ValueError(f'skipped: needs --online. {what} {HOW} (PS3CTX_ONLINE={feature} turns on only this.)')
+        raise ValueError(
+            f'skipped: needs --online. {what} {HOW} (PS3CTX_ONLINE={feature} turns on only this.)' + others_on(feature)
+        )
 
 
 def main(argv):

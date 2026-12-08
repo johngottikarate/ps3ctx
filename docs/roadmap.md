@@ -4,7 +4,11 @@
 
 Case 8's rerun scored 9.5; its half point is closed below. Next: `missing` covers only split-file parts, so look for other strong signs of a damaged game copy without flagging probes. Then: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds.
 
-### Closed in this round (from case 4 with known issues off, run 24, 9/10, one raw-log read)
+### Closed in this round (from case 8 with known issues off, run 25, 9.5/10, no raw-log reads)
+
+- **One switch read as all.** The session never called `disc_files` and said the disc check needed network use "which is off": the only network message it saw was `known_issues` refusing, and nothing named the disc check where the missing file was shown. A refused feature now names the ones that are on, and the missing part names `disc_files` and whether it is on here.
+
+### Closed before it (from case 4 with known issues off, run 24, 9/10, one raw-log read)
 
 - **A blank line before a fatal error.** `timeline` raw showed the fatal's first line (`VM: ` at 109416) empty, with nothing saying the 1,176 lines up to the `·F` line were the thread-context dump that `context` events read, so the session read them from the file. That line now names the dump's threads, its lines and the tool that reads it; dumps written without a fatal error, and RPCS3's TTY copy at exit, say what they are too.
 

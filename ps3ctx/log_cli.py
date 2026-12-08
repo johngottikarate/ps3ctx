@@ -768,6 +768,20 @@ def issues_view(db, facts, args, mask):
         print(f'{len(issues) - limit} more with --full')
 
 
+def disc_check():
+    """For a game file the dump lacks: the check that tells a bad dump from a file the disc never had, and whether it
+    can run here (it reads the disc's IRD file online)."""
+    from . import online
+
+    check = (
+        "to tell a file this dump lost from one the disc never had, disc_files (CLI `disc`) checks it against the "
+        "disc's own file list"
+    )
+    if online.enabled('disc'):
+        return check + '; that check is on here'
+    return check + '; it needs network use for the disc check (PS3CTX_ONLINE=disc), which is off here'
+
+
 def fatal_errors(db, facts=None):
     """The log's fatal errors, RPCS3 stopping emulation, and the thread states it wrote: the summary leads with them,
     whatever the event list's budget reaches. With facts, also whether the game was presenting frames up to it."""
@@ -790,8 +804,11 @@ def fatal_errors(db, facts=None):
     ).fetchone()
     if first:
         sql = "SELECT gtime,summary,line FROM events WHERE type='missing' AND gtime BETWEEN ? AND ? ORDER BY gtime"
-        for t, text, line in db.execute(sql, (first[0] - MISSING_BEFORE, first[0])):
+        missing = db.execute(sql, (first[0] - MISSING_BEFORE, first[0])).fetchall()
+        for t, text, line in missing:
             parts.append(f'{first[0] - t:.1f} s before the first fatal error, {text} [line {line}]')
+        if missing:
+            parts.append(disc_check())
         # Whether the picture was still moving: the frame counts of the intervals up to the one holding the fatal
         # error (only when the counter counts frames for this game).
         trusted = facts is not None and not str(facts.get('frames') or '').startswith('unknown')
@@ -1080,6 +1097,9 @@ def run(args):
                     and row['fields'].get('level') != 'F'
                 ):  # written by ps3ctx, or a fatal error: must arrive whole
                     row['summary'] = clip(row['summary'], 180)
+                if row['type'] == 'missing':
+                    check = disc_check()
+                    row['summary'] += '. ' + check[0].upper() + check[1:]
                 if (
                     row['type'] == 'raw'
                     and row['fields'].get('channel') == 'SPU'

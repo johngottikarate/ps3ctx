@@ -224,3 +224,11 @@
 **Jonny** — **Blank message lines say what follows them** · 2026-12-08 08:25 -06:00 US Central
 
 **Jonny** — Closes run 24's gap. RPCS3 writes thread-context dumps, and its TTY copy at exit, as an empty message line followed by lines without a log prefix. That line now says what they are: "(thread-context dump for main_thread, RSX at the fatal error: lines 109417–110592; timeline types ["context"] reads it)", or, for the dumps RPCS3 writes without a fatal error (one at boot in every Blitz log, 33 in Saints Row 2), that ps3ctx reads these only at one. Every empty line with such a block in the saved logs is described. Cache version 26. P2.18, P5.5 and P2.22 check it; turning it off fails them.
+
+**Jonny** — **Blind test, case 8, with known issues off** · 2026-12-08 08:36 -06:00 US Central
+
+**Jonny** — Armored Core 4 with a map part removed (the negative control) in a clean session, disc check on, lookup off. Score: 9.5/10, no raw-log reads. It placed main_thread's access violation in the tutorial load, named `m710_world.001` missing 1 s before, checked that only `app` and `m710_world` get a `.001` lookup, put the game copy first and an RPCS3 bug only if the file is there, and matched no issue. It lost half a point for saying the disc check needed network use that was off: it never called `disc_files`.
+
+**Jonny** — **A switch that is off names the ones that are on** · 2026-12-08 08:36 -06:00 US Central
+
+**Jonny** — Closes run 25's gap. A command refused because its network feature is off now names the features that are on ("Network use is on here for the disc check (disc, MCP disc_files)."), and a `missing` event and the missing part in `fatal=` name `disc_files` as the check that tells a file the dump lost from one the disc never had, and say whether it is on here. P5.14 checks all three in the blind setup and with everything off; turning any off fails it.

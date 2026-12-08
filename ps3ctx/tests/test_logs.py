@@ -143,6 +143,18 @@ class LogTests(unittest.TestCase):
         header = query('log', 'summary')['header']
         self.assertIn(f'1.0 s before the first fatal error, game file not found: {disc}w.001', header['fatal'])
         self.assertTrue(header['missing_game_files'].startswith('1 split game file part(s) not found'))
+        # Both name the check against the disc's own file list, and say whether it can run here.
+        with patch.dict(os.environ, PS3CTX_ONLINE='disc'):
+            row = query('timeline', '--type', 'missing')['results'][0]
+            self.assertIn(
+                "disc_files (CLI `disc`) checks it against the disc's own file list; that check is on here",
+                row['summary'],
+            )
+            self.assertIn('; that check is on here', query('log', 'summary')['header']['fatal'])
+        with patch.dict(os.environ, PS3CTX_ONLINE='0'):
+            row = query('timeline', '--type', 'missing')['results'][0]
+            self.assertIn('. To tell a file this dump lost from one the disc never had', row['summary'])
+            self.assertIn('(PS3CTX_ONLINE=disc), which is off here', row['summary'])
 
     def test_offline_checks_for_causes_outside_rpcs3(self):
         """Lines RPCS3 writes for a damaged dump, missing licenses or firmware, broken caches or saves, a failing
