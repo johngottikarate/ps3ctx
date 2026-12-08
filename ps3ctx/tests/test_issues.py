@@ -232,6 +232,62 @@ class IssueTests(unittest.TestCase):
         self.assertIn('RPCS3.log, RPCS3 v0.0.36-17979 Alpha: no fatal error', shown)
         self.assertIn('in ppu_thread::cpu_task (PPUThread.cpp:12) (not this log)', shown)
 
+    def test_access_violations_are_compared_by_their_pc(self):
+        av = '·F 0:00:57.825648 {{PPU[0x1000000] Thread (main_thread) [{pc}]}} VM: Access violation reading location {a} (unmapped memory)'
+        log = self.path / 'av.txt'
+        log.write_text(
+            '\n'.join(
+                [
+                    'Current Time: 2026-04-01T12:00:00',
+                    '·! 0:00:00.400000 SYS: Title: Some Game',
+                    '·! 0:00:00.400001 SYS: Serial: BLUS00001',
+                    av.format(pc='0x005e6800', a='0x284'),
+                ]
+            ),
+            encoding='utf-8',
+        )
+        query('log', 'index', str(log))
+
+        def attached(*lines):
+            return '\n'.join(['\ufeffRPCS3 v0.0.43-20152 Alpha | master', *lines]).encode('utf-8')
+
+        files = {
+            '2001': attached(av.format(pc='0x007f66f8', a='0x14d')),
+            '2002': attached(av.format(pc='0x005e6800', a='0x290')),
+        }
+        link = 'https://github.com/user-attachments/files/{}/RPCS3.log'
+        replies = {
+            'repo:RPCS3/rpcs3 is:issue in:title "Some Game"': [
+                issue(7, 'open', 'Some Game crash', '2026-05-01', f'{link.format(2001)} {link.format(2002)}')
+            ],
+            'repo:RPCS3/rpcs3 is:issue BLUS00001': [],
+        }
+        fake = self.fake(replies, {})
+
+        def urlopen(request, timeout):
+            url = urllib.parse.urlparse(request.full_url)
+            if url.netloc == 'github.com':
+                return Reply(files[url.path.split('/')[-2]])
+            return fake.new(request, timeout)
+
+        with patch('ps3ctx.issues.urllib.request.urlopen', urlopen):
+            out = query('issues')
+            with redirect_stdout(io.StringIO()) as text:
+                main(['issues'])
+        logs = out['results'][0]['attached_logs']
+        self.assertEqual([(a['pcs'], a['same_pc']) for a in logs], [(['0x5e6800'], True), (['0x7f66f8'], False)])
+        self.assertEqual(out['header']['fatal_pcs'], ['0x5e6800'])
+        self.assertEqual(out['header']['same_pc_in'], ['#7 (1 of 2 attached logs)'])
+        self.assertIn(
+            'a different PC, or a different address read or written, is a different fault', out['header']['evidence']
+        )
+        shown = text.getvalue()
+        self.assertIn(
+            'Access violation reading location 0x14d (unmapped memory) at PC 0x7f66f8 (not this log\'s PC)', shown
+        )
+        self.assertIn('at PC 0x5e6800 (the same PC as this log)', shown)
+        self.assertIn('a similar description or the same game is not enough', shown)
+
     def test_known_issues_offline_says_where_to_look(self):
         def down(request, timeout):
             raise urllib.error.URLError('no network')

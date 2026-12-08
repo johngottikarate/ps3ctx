@@ -34,13 +34,15 @@ timeline around the last activity (types ["raw"] with a thread shows that thread
 stuck with the case's stack dump. log_search finds any text in the log's lines (a function, a module, a \
 message) without reading the file.
 - "Did RPCS3 stop on an error?": log_summary's fatal= line gives each fatal error with its file and function, \
-when RPCS3 stopped emulation, and the threads whose state it wrote then (timeline types ["context"]).
+when RPCS3 stopped emulation, the threads whose state it wrote then (timeline types ["context"]: for \
+the failing thread, the instruction that likely faulted and registers pointing at text), and a part of a split game \
+file the game could not find just before (timeline types ["missing"]: an incomplete game copy).
 - "Is it a known bug?": known_issues reads the RPCS3 issues on GitHub that name the game, with their state, \
 opening text and newest comments, and the fatal errors in logs attached to the first open ones, marked when they fail \
 in the same function as this run; a match rests on evidence like that, not on the description alone. \
 log_summary's known_issues line also names the issue search, compatibility \
-entry and wiki page. Check them before blaming settings: a freeze an open issue describes is a known RPCS3 bug \
-for that game.
+entry and wiki page. An issue matches only when the log shares its evidence, not a similar description; a run \
+can fail for its own reasons (missing game files, settings), and "no issue matches" is a valid answer.
 - "What is this address?": at or fn (functions, imports and strings are named where the image knows them).
 - Network: net_summary, net_changes, and timeline (it joins the capture to the log on one clock).
 Times are game time from the log (seconds, M:SS or H:MM:SS); addresses are hexadecimal. Answers cite \
@@ -212,7 +214,7 @@ TOOLS = [
             types={
                 'type': 'array',
                 'items': {'type': 'string'},
-                'description': 'Event types to keep, for example quiet, loop, error, warn, frozen, mem, rate, usage, tty, spu-stop, match, gpu, net-gap. '
+                'description': 'Event types to keep, for example quiet, loop, error, warn, frozen, mem, context, missing, rate, usage, tty, spu-stop, match, gpu, net-gap. '
                 'raw gives the parsed source lines themselves: with thread and a short window, a thread\'s last lines before a hang. '
                 'SPU recompiler notes (SPU block is a loop, GETLLAR or PUTLLC pattern, Building function) are marked: they describe '
                 'code being compiled, not code running or stuck.',
@@ -270,8 +272,8 @@ TOOLS = [
         'link. For the first three open issues it reads up to three RPCS3 logs attached to each, newest first, keeping '
         'only their build and fatal errors, and marks each log whose fatal error is in the same function as this '
         'log\'s. Reports describe what a player saw (a black screen, the game stops responding), not the log line, '
-        'so a match rests on such evidence, and a mismatch is shown as plainly. Use it before blaming settings: an '
-        'open issue that describes the run\'s symptoms makes the freeze a known RPCS3 bug. It sends only the '
+        'so a match rests on such evidence, and a mismatch is shown as plainly: a similar description is not a '
+        'match, and when no issue shares the log\'s evidence, none matches. It sends only the '
         'game\'s title and serial to GitHub (then the found issues\' numbers, for their comments, and downloads '
         'the attached logs those name), and keeps the answers for a day and what an attached log showed for good.',
         {'log_sha1': WINDOW['log_sha1']},
@@ -322,7 +324,9 @@ TOOLS = [
     Tool(
         'files',
         'Files, movies, saves and reads',
-        'Files the game opened (path, size, bytes read or written, how long open), movies (video files such as '
+        'Parts of split game files the game could not find after reading the part before (missing: an incomplete '
+        'game copy, unlike the many failed lookups of optional files every game makes), files the game opened '
+        '(path, size, bytes read or written, how long open), movies (video files such as '
         '.sfd, .usm, .pam, .bik), save-data calls, and bursts of file reads (20 or more sys_fs_read calls per 10 s, '
         'from the syscall stats). From RPCS3\'s own logging, so it works for any game. Use it with a window to see '
         'what the game was doing, for example while RAM climbed.',

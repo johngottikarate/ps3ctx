@@ -355,6 +355,12 @@ def build(path):
 
 def connect(digest=None):
     root = cache_dir()
+    if not digest and not (root / 'current').exists():
+        raise ValueError(
+            'No EBOOT is indexed (the case has no decrypted EBOOT, or index was not run on one), so addresses cannot be '
+            'named from the image. A fatal error\'s own context, with its call stack, registers and the instructions '
+            'RPCS3 printed, is in the log: timeline types ["context"].'
+        )
     digest = digest or (root / 'current').read_text().strip()
     if not re.fullmatch('[0-9a-f]{40}', digest):
         raise ValueError('Invalid cache SHA-1')

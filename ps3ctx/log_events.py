@@ -36,6 +36,13 @@ FS_OPEN = re.compile(r"sys_fs_open\(\): fd=(\d+), [^,]+, '([^']*)'.*?Pos/Size: [
 FS_CLOSE = re.compile(
     r"sys_fs_close\(fd=(\d+)\): [^,]+, '([^']*)'.*?Read/Written: [^(]*\(0x([0-9a-f]+)/0x([0-9a-f]+)\)"
 )
+# A game file the game asked for and the file system did not have. Only the game's own files count: the disc
+# (or its folder copy) and installed game data, not the cache folders the game copies them to.
+FS_MISSING = re.compile(
+    r"'sys_fs_(?:stat|open|opendir)' failed with 0x[0-9a-fA-F]+ : CELL_ENOENT, [\u201c\"]([^\u201d\"]+)[\u201d\"]"
+)
+GAME_FILES = ('/dev_bdvd/', '/dev_hdd0/game/')
+PART = re.compile(r'^(.*)\.(\d{2,3})$')  # a numbered part of a split file: name.000, name.001, ...
 SAVE = re.compile(r'\s*(cellSaveData\w+)\((?:.*?dirName=[\u201c"]([^\u201d"]*))?')
 MOVIE_EXT = ('.sfd', '.usm', '.pam', '.pamf', '.bik', '.mp4', '.m2v', '.avi')  # common PS3 video containers
 READ_BURST = 20  # sys_fs_read calls per 10 s that count as a burst
@@ -67,6 +74,10 @@ FAULT = re.compile(r'Access violation (reading|writing) location ' + HEX)
 CONTEXT_LINES = 5000
 CONTEXT_HEAD = re.compile(r"^(.+)'s thread context:$")
 STACK_FRAME = re.compile(r'^(?:> from )?(0x[0-9a-fA-F]+) \((?:0x[0-9a-fA-F]+\) called|sp=)')
+GPR = re.compile(r'^(r\d{1,2})\s*: (0x[0-9a-fA-F]+)(?:\s+-> "(.*)")?')
+# A printed instruction: [address]  four bytes: mnemonic operands
+DISASM = re.compile(r'^\[([0-9a-fA-F]{8})\]\s+(?:[0-9a-fA-F]{2} ){3}[0-9a-fA-F]{2}:\s+(\S+)\s*(.*?)\s*$')
+MEM_OPERAND = re.compile(r'(-?(?:0x[0-9a-fA-F]+|\d+))\((r\d{1,2})\)')
 FIFO_CMD = re.compile(r'^\[([0-9a-fA-F]{8})\] \([^)]*\)\s+(.+)$')
 MAPS_SCHEMA = """CREATE TABLE IF NOT EXISTS maps(kind TEXT,base INTEGER,size INTEGER,start REAL,start_line INTEGER,
  thread TEXT,end REAL,end_line INTEGER,end_thread TEXT,mem_id TEXT,io INTEGER)"""
@@ -118,6 +129,8 @@ class Detector:
         self.stops = {}
         self.perf_at = None
         self.open_files = {}
+        self.opened_paths = {}  # path -> (first open row, last open row)
+        self.missing = {}  # game path -> first row that did not find it
         self.ram_high = False
         self.sample = None
         self.history = deque()
@@ -452,7 +465,10 @@ class Detector:
         commands = [(int(m[1], 16), m[2].strip()) for s in text if (m := FIFO_CMD.match(s))]
         label = name.split('] ', 1)[1] if name.startswith(('PPU[', 'SPU[')) and '] ' in name else name
         label = 'RSX' if label == 'rsx::thread' else label
-        parts = [f"{label}'s state when {fatal.thread} hit the fatal error: {state}"]
+        if label == fatal.thread:
+            parts = [f"{label}'s state at its own fatal error: {state}"]
+        else:
+            parts = [f"{label}'s state when {fatal.thread} hit the fatal error: {state}"]
         if func:
             parts.append(f'in {func}')
         if label != fatal.thread:
@@ -469,6 +485,48 @@ class Detector:
         last = [c for c in commands if get is None or c[0] <= get][-6:]
         if last:
             parts.append('last commands: ' + ' | '.join(f'[{a:08x}] {c}' for a, c in last))
+        registers, texts, code, candidates = {}, {}, [], []
+        for s in text:
+            if m := GPR.match(s):
+                registers[m[1]] = int(m[2], 16)
+                if m[3]:
+                    texts.setdefault(m[3], []).append(m[1])
+            elif m := DISASM.match(s):
+                code.append((int(m[1], 16), m[2], m[3]))
+        fault = FAULT.search(fatal.text) if label == fatal.thread else None
+        if fault and code:
+            target = int(fault[2], 16)
+            for address, op, operands in code:
+                operand = MEM_OPERAND.search(operands)
+                if not operand or not op.startswith(('l', 'st')) or operand[2] not in registers:
+                    continue
+                displacement = int(operand[1], 0)
+                if (registers[operand[2]] + displacement) & 0xFFFFFFFF == target:
+                    candidates.append(
+                        f'{op} {operands} at {address:#x} ({operand[2]}={registers[operand[2]]:#x} plus {operand[1]})'
+                    )
+            shown = f'{code[0][0]:#x}-{code[-1][0]:#x}'
+            if candidates:
+                parts.append(
+                    f'the fault address {target:#x} is what {"; or ".join(candidates)} reads or writes, among the '
+                    f'instructions RPCS3 printed ({shown}); the PC RPCS3 gives ({stack[0]:#x}) can be the return '
+                    'point of a call with the LLVM recompiler, so this instruction is the likely fault, not a proven one'
+                    if stack
+                    else f'the fault address {target:#x} is what {"; or ".join(candidates)} reads or writes, among the '
+                    f'instructions RPCS3 printed ({shown})'
+                )
+            else:
+                parts.append(f'no instruction RPCS3 printed ({shown}) reads or writes {target:#x} from these registers')
+            if target < 0x10000:
+                parts.append(
+                    f'an address as low as {target:#x} is never mapped: the game read through a value that was '
+                    'not a valid pointer (null, unset or overwritten), plus an offset'
+                )
+        if label == fatal.thread and texts:
+            parts.append(
+                'registers pointing at text: '
+                + ', '.join(f'{"/".join(regs)} -> "{t[:60]}"' for t, regs in list(texts.items())[:4])
+            )
         row = SimpleNamespace(
             gtime=start.gtime, thread=label, lr=None, addr=stack[0] if stack else None, line=lines[0][0]
         )
@@ -483,6 +541,9 @@ class Detector:
             fifo=fifo,
             commands=[f'[{a:08x}] {c}' for a, c in last],
             fatal_line=fatal.line,
+            registers={k: hex(v) for k, v in registers.items()},
+            code=[f'[{a:08x}] {op} {operands}'.rstrip() for a, op, operands in code],
+            fault_candidates=candidates,
         )
 
     def close_map(self, kind, base, size, start, thread, row, mem_id=None, io=None):
@@ -605,6 +666,10 @@ class Detector:
                 self.emit('stat', row, stat[1], syscall=stat[1], result=stat[2], count=int(stat[3]))
         if row.channel == 'sys_fs' and (opened := FS_OPEN.search(msg)):
             self.open_files[opened[1]] = (row, opened[2], int(opened[3], 16))
+            first = self.opened_paths.get(opened[2], (row,))[0]
+            self.opened_paths[opened[2]] = (first, row)
+        elif row.channel == 'sys_fs' and (gone := FS_MISSING.search(msg)) and gone[1].startswith(GAME_FILES):
+            self.missing.setdefault(gone[1], row)
         elif row.channel == 'sys_fs' and (closed := FS_CLOSE.search(msg)):
             opened = self.open_files.pop(closed[1], None)
             if opened and opened[1] == closed[2]:
@@ -726,6 +791,42 @@ class Detector:
             "json_extract(fields,'$.elapsed')), fields=json_set(fields,'$.frames',NULL,'$.flag','','$.counter','unverified') "
             "WHERE type='rate' AND json_extract(fields,'$.baseline') IS NULL"
         )
+
+    def missing_parts(self):
+        """A numbered part of a split game file (name.001) the game could not find, after it had read the part before
+        it (name.000). Games probe for many optional files that do not exist, and those failed lookups are normal;
+        a missing next part of a file the game is reading is not optional, and points to an incomplete game copy."""
+        found = []
+        for path, row in self.missing.items():
+            m = PART.match(path)
+            if not m or int(m[2]) == 0 or path in self.opened_paths:
+                continue
+            before = f'{m[1]}.{int(m[2]) - 1:0{len(m[2])}d}'
+            opened = self.opened_paths.get(before)
+            if not opened or opened[0].gtime > row.gtime:
+                continue
+            read = opened[1] if opened[1].gtime <= row.gtime else opened[0]
+            name, previous = path.rsplit('/', 1)[1], before.rsplit('/', 1)[1]
+            self.emit(
+                'missing',
+                row,
+                f'game file not found: {path}, the part after {previous}, which {read.thread} read '
+                f'{row.gtime - read.gtime:.3f} s before [line {read.line}]. A split file missing its next part most likely '
+                'means the game copy is incomplete or damaged (re-dump or verify the game files); the game\'s many other failed '
+                'lookups are usually probes for optional files',
+                path=path,
+                part=name,
+                previous=before,
+                previous_line=read.line,
+                previous_gtime=read.gtime,
+            )
+            found.append(path)
+        if found:
+            self.facts['missing_game_files'] = (
+                f'{len(found)} split game file part(s) not found after the part before was read: '
+                + ', '.join(found[:5])
+                + ' (timeline types ["missing"])'
+            )
 
     def syscall_stops(self):
         """From the PPU syscall stats: the interval in which steady calls stopped for good, and what kept going.
@@ -982,6 +1083,7 @@ class Detector:
         if self.tty_dropped:
             self.facts['tty_not_stored'] = self.tty_dropped
         self.frames_trusted()
+        self.missing_parts()
         self.syscall_stops()
         for (channel, _), (row, count, end) in self.warns.items():
             self.emit('warn', row, row.text, channel=channel, count=count, end=end)

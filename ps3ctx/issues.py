@@ -35,7 +35,8 @@ ATTACHMENT = re.compile(
     r'https://github\.com/(?:user-attachments/files|RPCS3/rpcs3/files)/\d+/[^\s)\]>"\']+\.(?:log|txt|gz|zip)(?![^\s)\]>"\'])',
     re.I,
 )
-FATAL_LINE = re.compile(r'^·F \S+ (?:\{[^}]*\} )?(?:\w+: )?(.*)$')  # the text after the thread and channel
+# The guest PC in the thread prefix ({PPU[..] Thread (name) [0x005e6800]}) and the text after the channel.
+FATAL_LINE = re.compile(r'^·F \S+ (?:\{[^}]*?(?:\[(0x[0-9a-fA-F]+)\])?\} )?(?:\w+: )?(.*)$')
 PLACE = re.compile(r"in file (?:\S*[\\/])?([^\\/\s]+?:\d+)(?:\[:\d+\])?, in function '([^']*)'")
 
 
@@ -120,8 +121,9 @@ def fatal_place(text):
 
 
 def scan(stream):
-    """An RPCS3 log's build line and its first fatal errors, each joined to the place on its next line."""
-    build, fatals, joined, read = None, [], False, 0
+    """An RPCS3 log's build line and its first fatal errors, each joined to the place on its next line, and the
+    guest PC each happened at (None when the line names none)."""
+    build, fatals, pcs, joined, read = None, [], [], False, 0
     for data in stream:
         read += len(data)
         if read > SCAN_LIMIT:
@@ -133,16 +135,17 @@ def scan(stream):
             fatals[-1] += ' ' + line.strip()
         joined = False
         if len(fatals) < 3 and (m := FATAL_LINE.match(line)):
-            fatals.append(m[1].strip())
+            fatals.append(m[2].strip())
+            pcs.append(hex(int(m[1], 16)) if m[1] and int(m[1], 16) else None)
             joined = True
-    return build, fatals
+    return build, fatals, pcs
 
 
 def attached_logs(url):
     """What one attached file shows: for each RPCS3 log in it (a zip can hold several), its build and fatal errors.
     The file is read as text and only those lines are kept; what it showed is cached for good."""
     key = hashlib.sha1(url.encode('utf-8')).hexdigest()[:16]
-    cached = cache_dir() / f'attached-{key}.json'
+    cached = cache_dir() / f'attached2-{key}.json'  # 2: with each fatal error's PC
     if cached.exists():
         return json.loads(cached.read_text(encoding='utf-8'))
     name = urllib.parse.unquote(url.rsplit('/', 1)[-1])
@@ -168,9 +171,9 @@ def attached_logs(url):
             streams = [(name, io.BytesIO(data))]
         found = []
         for label, stream in streams:
-            build, fatals = scan(stream)
+            build, fatals, pcs = scan(stream)
             if build:  # an RPCS3 log; other text files are not
-                found.append({'name': label, 'url': url, 'build': build, 'fatals': fatals})
+                found.append({'name': label, 'url': url, 'build': build, 'fatals': fatals, 'pcs': pcs})
     except (urllib.error.URLError, TimeoutError, OSError, EOFError, zipfile.BadZipFile, ValueError) as exc:
         return [{'name': name, 'url': url, 'error': f'not read ({getattr(exc, "reason", None) or exc})'}]
     cache_dir().mkdir(parents=True, exist_ok=True)

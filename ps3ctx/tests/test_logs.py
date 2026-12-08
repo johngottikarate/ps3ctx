@@ -116,6 +116,31 @@ class LogTests(unittest.TestCase):
         self.assertEqual([r['flag'] for r in fields[3:5]], ['zero', 'zero'])
         self.assertEqual([r.get('reset') for r in fields], [None, False, False, False, False, False, True])
 
+    def test_missing_part_of_a_split_game_file(self):
+        fs = '{PPU[0x1000027] Thread (Loader) [0x15f01ee4]} sys_fs: '
+        disc = '/dev_bdvd/PS3_GAME/USRDIR/bind/world/'
+        lines = [
+            f"·W 0:00:01.000000 {fs}sys_fs_open(): fd=3, Regular file, '{disc}w.000', Mode: 0x0, Flags: 0x0, "
+            'Pos/Size: 0/4152 (0x0/0x1038), Read/Written: 0/0 (0x0/0x0)',
+            f"·W 0:00:01.000100 {fs}sys_fs_close(fd=3): Regular file, '{disc}w.000', Mode: 0x0, Flags: 0x0, "
+            'Pos/Size: 4152/4152 (0x1038/0x1038), Read/Written: 4152/0 (0x1038/0x0)',
+            # the cache copy is not the game's own file; an optional probe; part 1 of a file never read before
+            f"·W 0:00:01.000200 {fs}'sys_fs_stat' failed with 0x80010006 : CELL_ENOENT, “/dev_hdd1/bind/world/w.001” [1]",
+            f"·E 0:00:01.000300 {fs}'sys_fs_stat' failed with 0x80010006 : CELL_ENOENT, “{disc}w.001” [1]",
+            f"·E 0:00:01.000400 {fs}'sys_fs_stat' failed with 0x80010006 : CELL_ENOENT, “{disc}w_a.cap” [1]",
+            f"·E 0:00:01.000500 {fs}'sys_fs_stat' failed with 0x80010006 : CELL_ENOENT, “{disc}other.001” [1]",
+            '·F 0:00:02.000000 {PPU[0x1000000] Thread (main_thread) [0x005e6800]} VM: Access violation reading location 0x284 (unmapped memory)',
+        ]
+        log = self.path / 'missing.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        rows = query('timeline', '--type', 'missing')['results']
+        self.assertEqual([r['fields']['path'] for r in rows], [f'{disc}w.001'])
+        self.assertIn('the part after w.000, which Loader read 0.000 s before [line 1]', rows[0]['summary'])
+        header = query('log', 'summary')['header']
+        self.assertIn(f'1.0 s before the first fatal error, game file not found: {disc}w.001', header['fatal'])
+        self.assertTrue(header['missing_game_files'].startswith('1 split game file part(s) not found'))
+
     def test_frame_counter_in_load_bursts_is_unknown(self):
         # A game that calls sys_rsx_context_attribute only while loading: one or a few bursts among zeros.
         for name, counts, kept in [
@@ -792,7 +817,7 @@ class LogTests(unittest.TestCase):
                     'context',
                     9,
                     'RSX',
-                    "RSX's state when RSX hit the fatal error: 0x4[w]; FIFO EXEC=0x2c4114, GET=0x02c417c, PUT=0x02c417c, "
+                    "RSX's state at its own fatal error: 0x4[w]; FIFO EXEC=0x2c4114, GET=0x02c417c, PUT=0x02c417c, "
                     'REF=0x0000000b; last commands: [002c4104] NV406E semaphore: acquire: 0x3 | '
                     '[002c417c] Texture 0: false, Min/Max LOD: 0/15',
                 ),

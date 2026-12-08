@@ -35,7 +35,7 @@ TYPES = {
     'net': ('dns', 'connect', 'teardown'),
     'rate': ('rate', 'usage'),
     'perf': ('perf', 'ram-high'),
-    'files': ('file', 'movie', 'save', 'reads'),
+    'files': ('missing', 'file', 'movie', 'save', 'reads'),
     'mem': ('mem', 'frozen', 'context'),
 }
 IP = re.compile(
@@ -535,6 +535,7 @@ def search_view(db, args, mask, base):
         print(f'{len(rows) - limit} more distinct lines with --full, or narrow with --from/--to/--thread')
 
 
+MISSING_BEFORE = 60  # seconds before a fatal error in which a missing game file is named with it
 PLAYER_VIEW = (
     'To a player, RPCS3 stopping on a fatal error looks like the picture freezing or going black and the game no '
     'longer responding: reports describe that, not the log line.'
@@ -550,13 +551,16 @@ def issues_view(db, facts, args, mask):
         raise ValueError('The log names no game (no title or serial), so there is nothing to search for')
     issues, queries, fetched = fetch(title, serial)
     # This log's fatal errors by the function in RPCS3's source that failed: the one fact an attached log can share.
-    mine = {}
-    for (text,) in db.execute(
-        "SELECT summary FROM events WHERE type='error' AND json_extract(fields,'$.level')='F' ORDER BY gtime"
+    # A fatal error without a place in RPCS3's source (an access violation) is compared by the guest PC instead.
+    mine, mine_pcs = {}, {}
+    for text, addr in db.execute(
+        "SELECT summary,addr FROM events WHERE type='error' AND json_extract(fields,'$.level')='F' ORDER BY gtime"
     ):
         where, function = fatal_place(text)
         if function:
             mine.setdefault(function, where)
+        elif addr is not None:
+            mine_pcs.setdefault(hex(addr), text.split(' (the error=', 1)[0])
     matched, read = [], 0
     for issue in issues:
         issue['type'] = 'issue'
@@ -571,8 +575,11 @@ def issues_view(db, facts, args, mask):
             read += 1
             log['fatals'] = [mask.text(f) for f in log['fatals']]
             functions = [fatal_place(f)[1] for f in log['fatals']]
+            pcs = [p for p in log.get('pcs', ()) if p]
             log['same_fatal'] = any(f in mine for f in functions) if mine else None
-            same += bool(log['same_fatal'])
+            if mine_pcs:
+                log['same_pc'] = any(p in mine_pcs for p in pcs)
+            same += bool(log['same_fatal'] or log.get('same_pc'))
         if same:
             matched.append(f"#{issue['number']} ({same} of {len(issue['attached_logs'])} attached logs)")
     name = ' '.join(f'{title or ""} ({serial})'.split()) if serial else title
@@ -588,18 +595,31 @@ def issues_view(db, facts, args, mask):
                 else f'None of the {read} attached logs read ends in this fatal error.'
             )
         )
+    elif mine_pcs:
+        faults = ', '.join(f'{text} at PC {pc}' for pc, text in mine_pcs.items())
+        evidence = (
+            f'This log ends in a fatal error with no place in RPCS3\'s source: {faults}. {PLAYER_VIEW} It can be '
+            "compared by the guest PC: the same game failing at the same PC is evidence; a different PC, or a different "
+            'address read or written, is a different fault. '
+            + (
+                f'Attached logs with a fatal error at the same PC: {"; ".join(matched)}.'
+                if matched
+                else f'None of the {read} attached logs read has a fatal error at this PC.'
+            )
+        )
     else:
         evidence = None
     if args.json:
         header = {'game': name, 'queries': queries, 'fetched': fetched, 'open': opened, 'closed': len(issues) - opened}
         if mine:
             header.update(fatal_functions=list(mine), same_fatal_in=matched, attached_logs_read=read, evidence=evidence)
+        if mine_pcs and not mine:
+            header.update(fatal_pcs=list(mine_pcs), same_pc_in=matched, attached_logs_read=read, evidence=evidence)
         print(json.dumps({'header': header, 'results': issues}))
         return
     print(
         f"RPCS3 issues for {name} from GitHub's issue search ({' and '.join(queries)}; read {fetched}): "
-        f'{opened} open, {len(issues) - opened} closed. An open issue that describes this run\'s symptoms makes it '
-        'a known RPCS3 bug for the game: say so, add the log there and retest on the newest build.'
+        f'{opened} open, {len(issues) - opened} closed. {MATCH_RULE}'
     )
     if evidence:
         print(evidence)
@@ -629,11 +649,14 @@ def issues_view(db, facts, args, mask):
                 print(f"      {log['name']}, {log['build']}: no fatal error")
                 continue
             verdict = {True: ' (the same function as this log)', False: ' (not this log)'}.get(log['same_fatal'], '')
+            if 'same_pc' in log and not verdict:
+                verdict = ' (the same PC as this log)' if log['same_pc'] else ' (not this log\'s PC)'
             shown = []
-            for text in log['fatals']:
+            for text, pc in zip(log['fatals'], log.get('pcs') or [None] * len(log['fatals'])):
                 where, function = fatal_place(text)
                 message = text.split(' (in file ', 1)[0]
-                shown.append(f'{message} in {function} ({where})' if function else message)
+                at = f' at PC {pc}' if pc else ''
+                shown.append(f'{message} in {function} ({where})' if function else f'{message}{at}')
             print(f"      {log['name']}, {log['build']}: {'; '.join(shown)}{verdict}")
         print(f"    {issue['url']}")
     if limit is not None and len(issues) > limit:
@@ -657,11 +680,26 @@ def fatal_errors(db):
         parts.append(
             'RPCS3 wrote the state of ' + ', '.join(states) + ' at the fatal error (timeline types ["context"])'
         )
+    first = db.execute(
+        "SELECT gtime FROM events WHERE type='error' AND json_extract(fields,'$.level')='F' ORDER BY gtime LIMIT 1"
+    ).fetchone()
+    if first:
+        sql = "SELECT gtime,summary,line FROM events WHERE type='missing' AND gtime BETWEEN ? AND ? ORDER BY gtime"
+        for t, text, line in db.execute(sql, (first[0] - MISSING_BEFORE, first[0])):
+            parts.append(f'{first[0] - t:.1f} s before the first fatal error, {text} [line {line}]')
     return '; '.join(parts) + (f'. {PLAYER_VIEW}' if parts else '')
 
 
+MATCH_RULE = (
+    'An issue is this run\'s bug only when the log shares its evidence (the same fatal error and place or address, the '
+    'same error lines); a similar description or the same game is not enough. Many reports for one game look alike '
+    '(a freeze at a mission start), and a run can fail for its own reasons, such as missing game files. When no issue '
+    'shares the evidence, say that none matches.'
+)
+
+
 def known_issues(facts):
-    """Where to check whether a freeze is a known RPCS3 bug for this game, before blaming settings."""
+    """Where to check whether a freeze is a known RPCS3 bug for this game."""
     title, serial = facts.get('title'), facts.get('serial')
     if not (title or serial):
         return None
@@ -682,10 +720,10 @@ def known_issues(facts):
         links.append(f'wiki https://wiki.rpcs3.net/index.php?search={quote_plus(words)}')
     name = ' '.join(f'{title or ""} ({serial})'.split()) if serial else title
     return (
-        f'Before blaming settings or the game, check whether this is a known RPCS3 bug for {name}: '
+        f'Whether this is a known RPCS3 bug for {name}: '
         + ', '.join(links)
-        + '. If an open issue describes it, it is a known RPCS3 bug: say so, add this log there and retest on '
-        + 'the newest RPCS3 build. `issues` (MCP known_issues) reads the issues that name the game.'
+        + f'. {MATCH_RULE} If one does, say so, add this log there and retest on the newest RPCS3 build. '
+        + '`issues` (MCP known_issues) reads the issues that name the game.'
     )
 
 
@@ -881,6 +919,7 @@ def run(args):
                         'frozen',
                         'context',
                         'usage',
+                        'missing',
                     )
                     and row['fields'].get('level') != 'F'
                 ):  # written by ps3ctx, or a fatal error: must arrive whole

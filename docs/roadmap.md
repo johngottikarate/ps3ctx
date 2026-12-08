@@ -2,9 +2,18 @@
 
 ## Open gaps
 
-None known in frame counting. Next: the negative control (case 8, Armored Core 4 with a file missing from the game copy), so a run that links any failure to a known issue loses points.
+None known from case 8's first run (3/10); a rerun of case 8 is next. Then: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds.
 
-### Closed in this round (found while preparing case 8)
+### Closed in this round (from the first run of case 8, the negative control, 3/10)
+
+- **A missing game file buried among probes.** The failed lookup of `m710_world.001` was in the session's own `timeline` output among about 20 failed lookups of optional files, and it passed over it. ps3ctx now finds a numbered part of a split game file the game could not find after reading the part before (`missing`), and `fatal` names it when it comes within 60 s before the error.
+- **Wording that pushed toward a known issue.** The summary said "Before blaming settings or the game, check whether this is a known RPCS3 bug", and `known_issues` that an open issue describing the symptoms makes it a known bug. Both now say an issue matches only on shared evidence, that many reports for one game look alike, and that no match is an answer.
+- **The fault's registers and printed code only in the raw log.** The session read the log twice to find the instruction that faulted. The failing thread's `context` now names the likely instruction, its base register and the text registers point at.
+- **Access violations not compared in `known_issues`.** They have no place in RPCS3's source, so attached logs got no verdict. They are now compared by guest PC (#19858's look-alike log is another PC).
+- **A cryptic error from `fn`/`at` without an EBOOT** ("No such file … current"): it now says no EBOOT is indexed and where the fault's context is.
+- **Self-fatal wording.** "main_thread's state when main_thread hit the fatal error" now reads "main_thread's state at its own fatal error".
+
+### Closed before it (found while preparing case 8)
 
 - **False zero frames from load bursts.** Armored Core 4 does not present through `sys_rsx_context_attribute`; it calls it only while loading. The case 8 log read `0,0,0,363,0` with two zero flags while RPCS3 showed about 30 FPS: logs under six intervals skipped the check, and one burst over 30 made the whole counter trusted. The counter is now trusted only when it is steady (three or more intervals of 30 or more, in at least half the intervals from the first to the last of them); short logs are checked too.
 

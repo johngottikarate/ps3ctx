@@ -361,7 +361,7 @@
         {"row": {"line": 100361, "level": "F", "thread": "RSX", "text": {"has": "VKDraw.cpp:806[:3], in function 'bool VKGSRender::bind_texture_env(void)')"}}}]},
       {"run": ["timeline", "--type", "context"], "expect": [
         {"row": {"thread": "main_thread", "line": 99190, "summary": {"has": "main_thread's state when RSX hit the fatal error: 0x224[w|s|mem]; in sys_semaphore_wait; the log does not say what it waits on, so this alone does not tie it to RSX"}}},
-        {"row": {"thread": "RSX", "summary": {"prefix": "RSX's state when RSX hit the fatal error"}}}]},
+        {"row": {"thread": "RSX", "summary": {"prefix": "RSX's state at its own fatal error"}}}]},
       {"run": ["timeline", "--type", "frozen"], "expect": [
         {"row": {"line": 100363, "summary": {"has": "0.012 s after a fatal error on RSX: Thread terminated due to fatal error: Verification failed (object: 0x0) (in file Emu\\RSX\\VK\\VKDraw.cpp:806"}}}]}]},
 
@@ -383,6 +383,29 @@
         {"header": {"frames_per_interval": "unknown: sys_rsx_context_attribute, the frame counter, reached 30 calls per 10 s in only 9 of 104 intervals, in bursts (peak 594), so this game does not present frames through it or never rendered"}}]},
       {"run": ["rate", "--full"], "expect": [
         {"where": {"type": "rate", "fields.flag": "zero"}, "count": 0}]}]},
+    {"id": "P2.29", "title": "the negative control (Armored Core 4 with a split map file missing): the missing part named with the fatal error, probes left out, the fault's likely instruction and text registers, a self-fatal worded as such, and known-issue wording that does not push toward a match", "steps": [
+      {"run": ["log", "index", "{ac4_0530}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"fatal": {"has": "1.0 s before the first fatal error, game file not found: /dev_bdvd/PS3_GAME/USRDIR/bind/world/m710_world.001, the part after m710_world.000, which TutorialScene read 0.003 s before [line 35015]. A split file missing its next part most likely means the game copy is incomplete or damaged"},
+                    "missing_game_files": {"prefix": "1 split game file part(s) not found after the part before was read: /dev_bdvd/PS3_GAME/USRDIR/bind/world/m710_world.001"},
+                    "known_issues": {"prefix": "Whether this is a known RPCS3 bug for Armored Core 4 (BLUS30027): "}}},
+        {"header": {"known_issues": {"has": "a similar description or the same game is not enough"}}}]},
+      {"run": ["files", "--full"], "expect": [
+        {"where": {"type": "missing"}, "count": 1},
+        {"row": {"type": "missing", "line": 35039, "thread": "TutorialScene", "fields.previous_line": 35015}}]},
+      {"run": ["timeline", "--type", "context"], "expect": [
+        {"where": {"type": "context"}, "count": 1},
+        {"row": {"type": "context", "thread": "main_thread", "fields.fault_candidates": ["lwz r0,0x2c(r31) at 0x5e67c8 (r31=0x258 plus 0x2c)"],
+                 "summary": {"prefix": "main_thread's state at its own fatal error: 0x224[w|s|mem]; call stack 0x5e6800 < 0x5e6bac"}}},
+        {"row": {"type": "context", "summary": {"has": "the PC RPCS3 gives (0x5e6800) can be the return point of a call with the LLVM recompiler, so this instruction is the likely fault, not a proven one; an address as low as 0x284 is never mapped"}}},
+        {"row": {"type": "context", "fields.registers.r31": "0x258", "summary": {"has": "registers pointing at text: r4/r25 -> \"TutorialPauseMenu\""}}}]}]},
+    {"id": "P2.30", "title": "the known RPCS3 issues for the negative control: an access violation compared by its PC, the look-alike attached log shown as another PC, and no match (needs the network)", "steps": [
+      {"run": ["log", "index", "{ac4_0530}"]},
+      {"run": ["issues"], "expect": [
+        {"header": {"fatal_pcs": ["0x5e6800"], "same_pc_in": [], "evidence": {"has": "None of the"}}},
+        {"header": {"evidence": {"has": "a different PC, or a different address read or written, is a different fault"}}},
+        {"row": {"number": 19858, "state": "open"}},
+        {"row": {"number": 19745, "state": "open"}}]}]},
 
     {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
       {"run": ["index", "{eboot}"]},
@@ -490,7 +513,7 @@
       {"mcp": "log_summary", "text": ["frozen RSX  RPCS3 stopped emulation itself", "[PERFORMANCE WARNING] Invalidated resource pool"]},
       {"mcp": "mem", "text": ["0x727af000 was in shared memory 0x72700000-0x727fffff (1.0 MB) unmapped at 1:48.088 (line 42028) by Loading Thread", "(mapped 1:46.445, line 41987)  [line 110593]"]},
       {"mcp": "mem", "args": {"address": "0x727af000"}, "text": ["shared memory 0x72700000-0x727fffff (1024 KB, mem_id 0x8084a00) removed  [line 42028]",
-                                                                 "RSX's state when RSX hit the fatal error: 0x4[w]; FIFO EXEC=0x2c4114, GET=0x02c417c"]},
+                                                                 "RSX's state at its own fatal error: 0x4[w]; FIFO EXEC=0x2c4114, GET=0x02c417c"]},
       {"mcp": "log_summary", "text": ["title=Split/Second", "serial=BLUS30300", "database_config=applied", "Read Color Buffers=true"]},
       {"mcp": "log_summary", "text": ["Invalidated resource pool has exceeded the desired limit", "[line 109415]", "sys_mmapper_allocate_shared_memory ×148", "[lines 30837–31517]", "RPCS3 stopped emulation itself", "[line 110594]"]}]},
     {"id": "P5.6", "title": "MCP: a silent hang in a game other than Blitz from its log alone (Saints Row 2)", "steps": [
@@ -503,7 +526,7 @@
       {"mcp": "case_open", "case": {"logs": ["{saints_1631}"]}, "max_seconds": 60, "text": ["current log: saintsrow2-hang-20261207-1631.log"]},
       {"mcp": "threads", "args": {"from": "6:06"}, "text": ["3 threads logged from 6:06.000 to the end", "Logging in its last 12 s: multi_voice thread, Performance Sensor, PPU Syscall Usage Thread",
         "Silent in this window (logged before it): SPUW.* ×19 last at 6:05.815 [line 142826]; main_thread (PPU 0x1000000) last at 6:05.419 [line 142801]"]},
-      {"mcp": "log_summary", "text": ["known_issues=Before blaming settings or the game", "Microphone Type=Null"]}]},
+      {"mcp": "log_summary", "text": ["known_issues=Whether this is a known RPCS3 bug for Saints Row 2", "Microphone Type=Null"]}]},
     {"id": "P5.8", "title": "MCP: the Saints Row 2 hang's thread silences, syscall rates around it and a thread's own lines, from the tools alone", "steps": [
       {"mcp": "case_open", "case": {"logs": ["{saints_1631}"]}, "max_seconds": 60, "text": ["current log: saintsrow2-hang-20261207-1631.log"]},
       {"mcp": "threads", "text": ["main_thread (PPU 0x1000000)", "longest silence 32.1 s from 0:03.778 [line 2522]; then silent 74.2 s to the end", "timeline with --thread NAME --type raw"]},
@@ -534,6 +557,11 @@
       {"mcp": "case_open", "case": {"logs": ["{proto_0408}"]}, "max_seconds": 120, "text": ["current log: prototype-hang-20261208-0408.log"]},
       {"mcp": "known_issues", "text": ["in:title \"PROTOTYPE\"", "#19465 open, names BLUS30145", "newest 3 of",
         "Attached logs that end in the same fatal error: #19465 (",
-        "(the same function as this log)", "https://github.com/RPCS3/rpcs3/issues/19465"]}]}
+        "(the same function as this log)", "https://github.com/RPCS3/rpcs3/issues/19465"]}]},
+    {"id": "P5.14", "title": "MCP: the negative control from its log alone: the missing map part with the fatal error, the fault's likely instruction, and a plain answer from fn when the case has no EBOOT", "steps": [
+      {"mcp": "case_open", "case": {"logs": ["{ac4_0530}"]}, "max_seconds": 120, "text": ["current log: armoredcore4-missingfile-20261208-0530.log"]},
+      {"mcp": "log_summary", "text": ["1.0 s before the first fatal error, game file not found: /dev_bdvd/PS3_GAME/USRDIR/bind/world/m710_world.001", "missing_game_files=1 split game file part(s)"]},
+      {"mcp": "timeline", "args": {"types": ["context", "missing"]}, "text": ["main_thread's state at its own fatal error", "lwz r0,0x2c(r31) at 0x5e67c8", "the part after m710_world.000"]},
+      {"mcp": "fn", "args": {"address": "0x5e6800"}, "expect_error": true, "text": ["No EBOOT is indexed", "timeline types [\"context\"]"]}]}
   ]
 }
