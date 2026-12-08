@@ -1,8 +1,12 @@
 # Roadmap
 
-## Open gaps
+## Open gaps (from the third run of case 6, 8/10, no raw-log reads)
 
-None known. The gaps from the case 6 rerun (8.5/10) are closed: `--thread` takes a thread id, long lines keep their end, and SPU recompiler notes are marked. Next: a third run of case 6.
+- **Reading the known issues.** `known_issues` names the game's issue search, compatibility entry and wiki page, but no tool reads them, and a blind session works from the tools alone. All three runs of case 6 left the known bug unconfirmed; the third took the stalled load for a finished one and suggested the game was waiting for input. Issue 12465's title ("crash during first screen when input is detected") would have settled it. A tool could fetch the open RPCS3 issues whose title names the game (the GitHub search API, sending only the game's title).
+
+### Closed before it (from the case 6 rerun, 8.5/10)
+
+`--thread` takes a thread id, long lines keep their end, and SPU recompiler notes are marked.
 
 ### Closed in this round (from the case 6 rerun)
 
