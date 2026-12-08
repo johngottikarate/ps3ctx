@@ -36,7 +36,9 @@ message) without reading the file.
 - "Did RPCS3 stop on an error?": log_summary's fatal= line gives each fatal error with its file and function, \
 when RPCS3 stopped emulation, and the threads whose state it wrote then (timeline types ["context"]).
 - "Is it a known bug?": known_issues reads the RPCS3 issues on GitHub that name the game, with their state, \
-opening text and newest comments, so you can match this run's symptoms; log_summary's known_issues line also names the issue search, compatibility \
+opening text and newest comments, and the fatal errors in logs attached to the first open ones, marked when they fail \
+in the same function as this run; a match rests on evidence like that, not on the description alone. \
+log_summary's known_issues line also names the issue search, compatibility \
 entry and wiki page. Check them before blaming settings: a freeze an open issue describes is a known RPCS3 bug \
 for that game.
 - "What is this address?": at or fn (functions, imports and strings are named where the image knows them).
@@ -265,9 +267,13 @@ TOOLS = [
         'The RPCS3 issues on GitHub whose title names this log\'s game, or that mention its serial: open first, '
         'the ones naming the serial before title matches (a title word can match other games), with when each was '
         'opened and updated, its labels, its opening text, the newest comments of the first open ones, and its '
-        'link. Use it before blaming settings: an open issue that describes the run\'s symptoms makes the freeze a '
-        'known RPCS3 bug. It sends only the game\'s title and serial to GitHub (then the found issues\' numbers, '
-        'for their comments), and keeps the answers for a day.',
+        'link. For the first three open issues it reads up to three RPCS3 logs attached to each, newest first, keeping '
+        'only their build and fatal errors, and marks each log whose fatal error is in the same function as this '
+        'log\'s. Reports describe what a player saw (a black screen, the game stops responding), not the log line, '
+        'so a match rests on such evidence, and a mismatch is shown as plainly. Use it before blaming settings: an '
+        'open issue that describes the run\'s symptoms makes the freeze a known RPCS3 bug. It sends only the '
+        'game\'s title and serial to GitHub (then the found issues\' numbers, for their comments, and downloads '
+        'the attached logs those name), and keeps the answers for a day and what an attached log showed for good.',
         {'log_sha1': WINDOW['log_sha1']},
         lambda a: ['issues', *window_args(a, ('log_sha1',))],
     ),

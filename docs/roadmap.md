@@ -2,9 +2,13 @@
 
 ## Open gaps
 
-None known. The gaps from the first run of case 7 (Prototype, an RSX fatal error, 8/10) are closed. Next: rerun case 7 with the same sealed key.
+None known. The gap from the case 7 rerun (8.5/10) is closed. Next: rerun case 7 with the same sealed key, then a negative control: a game with open RPCS3 issues where none of them is the cause, so a run that links any failure to a known issue loses points.
 
-### Closed in this round (from the first run of case 7, 8/10, two raw-log reads)
+### Closed in this round (from the case 7 rerun, 8.5/10, no raw-log reads)
+
+- **Matching the issue by evidence.** Issue 19465's reports say the game "goes black and stops responding"; the log says RSX stopped on a fatal error in `VKGSRender::bind_texture_env`. The session read these as different failures and ruled the issue out, though the three logs attached to it end in the same fatal error. `known_issues` now reads the open issues' attached logs and marks those that fail in the same function, and `fatal=` says how a fatal error looks to a player.
+
+### Closed before it (from the first run of case 7, 8/10, two raw-log reads)
 
 - **The fatal error's place.** RPCS3 writes where a fatal error happened (`VKDraw.cpp:806`, `VKGSRender::bind_texture_env`, the OS's last error code) on the line after the `·F` line, without a log prefix. No tool showed it and `search` could not find it, so the session read the log.
 - **The summary's reach.** The summary lists events from the start of the log, so on a 24-minute run its list ended at 7:13, long before the fatal error at 23:28.

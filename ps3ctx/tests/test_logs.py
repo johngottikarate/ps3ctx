@@ -816,7 +816,9 @@ class LogTests(unittest.TestCase):
         self.assertIn('[line 2058]; RPCS3 stopped emulation itself at 0:09.012 [line 2060]', header['fatal'])
         self.assertTrue(
             header['fatal'].endswith(
-                'RPCS3 wrote the state of main_thread, RSX at the fatal error (timeline types ["context"])'
+                'RPCS3 wrote the state of main_thread, RSX at the fatal error (timeline types ["context"]). '
+                'To a player, RPCS3 stopping on a fatal error looks like the picture freezing or going black and the '
+                'game no longer responding: reports describe that, not the log line.'
             )
         )
         found = query('search', 'bind_texture_env')['results']  # the stored line carries its place

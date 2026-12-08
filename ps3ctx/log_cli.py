@@ -535,24 +535,65 @@ def search_view(db, args, mask, base):
         print(f'{len(rows) - limit} more distinct lines with --full, or narrow with --from/--to/--thread')
 
 
-def issues_view(facts, args, mask):
+PLAYER_VIEW = (
+    'To a player, RPCS3 stopping on a fatal error looks like the picture freezing or going black and the game no '
+    'longer responding: reports describe that, not the log line.'
+)
+
+
+def issues_view(db, facts, args, mask):
     """The RPCS3 issues that name this log's game, read from GitHub so a diagnosis can match its symptoms."""
-    from .issues import known_issues as fetch
+    from .issues import fatal_place, known_issues as fetch
 
     title, serial = facts.get('title'), facts.get('serial')
     if not (title or serial):
         raise ValueError('The log names no game (no title or serial), so there is nothing to search for')
     issues, queries, fetched = fetch(title, serial)
+    # This log's fatal errors by the function in RPCS3's source that failed: the one fact an attached log can share.
+    mine = {}
+    for (text,) in db.execute(
+        "SELECT summary FROM events WHERE type='error' AND json_extract(fields,'$.level')='F' ORDER BY gtime"
+    ):
+        where, function = fatal_place(text)
+        if function:
+            mine.setdefault(function, where)
+    matched, read = [], 0
     for issue in issues:
         issue['type'] = 'issue'
         issue['title'] = mask.text(issue['title'])
         issue['body'] = mask.text(issue['body'])
         for comment in issue.get('newest_comments', ()):
             comment['body'] = mask.text(comment['body'])
+        same = 0
+        for log in issue.get('attached_logs', ()):
+            if 'error' in log:
+                continue
+            read += 1
+            log['fatals'] = [mask.text(f) for f in log['fatals']]
+            functions = [fatal_place(f)[1] for f in log['fatals']]
+            log['same_fatal'] = any(f in mine for f in functions) if mine else None
+            same += bool(log['same_fatal'])
+        if same:
+            matched.append(f"#{issue['number']} ({same} of {len(issue['attached_logs'])} attached logs)")
     name = ' '.join(f'{title or ""} ({serial})'.split()) if serial else title
     opened = sum(1 for i in issues if i['state'] == 'open')
+    if mine:
+        places = ', '.join(f'{f} ({w})' for f, w in mine.items())
+        evidence = (
+            f'This log ends in a fatal error in {places}. {PLAYER_VIEW} A match rests on evidence, such as the same '
+            "fatal error in an issue's attached logs, not on the description alone. "
+            + (
+                f'Attached logs that end in the same fatal error: {"; ".join(matched)}.'
+                if matched
+                else f'None of the {read} attached logs read ends in this fatal error.'
+            )
+        )
+    else:
+        evidence = None
     if args.json:
         header = {'game': name, 'queries': queries, 'fetched': fetched, 'open': opened, 'closed': len(issues) - opened}
+        if mine:
+            header.update(fatal_functions=list(mine), same_fatal_in=matched, attached_logs_read=read, evidence=evidence)
         print(json.dumps({'header': header, 'results': issues}))
         return
     print(
@@ -560,6 +601,8 @@ def issues_view(facts, args, mask):
         f'{opened} open, {len(issues) - opened} closed. An open issue that describes this run\'s symptoms makes it '
         'a known RPCS3 bug for the game: say so, add the log there and retest on the newest build.'
     )
+    if evidence:
+        print(evidence)
     limit = None if args.full else 15
     for issue in issues[:limit]:
         labels = f" [{', '.join(issue['labels'])}]" if issue['labels'] else ''
@@ -575,6 +618,23 @@ def issues_view(facts, args, mask):
             print(f'    newest {len(newest)} of {issue["comments"]} comments:')
         for comment in newest:
             print(f"      {comment['created']}: {comment['body']}")
+        logs = issue.get('attached_logs', [])
+        if logs:
+            print(f'    {len(logs)} attached logs read (their build and fatal errors only):')
+        for log in logs:
+            if 'error' in log:
+                print(f"      {log['name']}: {log['error']}")
+                continue
+            if not log['fatals']:
+                print(f"      {log['name']}, {log['build']}: no fatal error")
+                continue
+            verdict = {True: ' (the same function as this log)', False: ' (not this log)'}.get(log['same_fatal'], '')
+            shown = []
+            for text in log['fatals']:
+                where, function = fatal_place(text)
+                message = text.split(' (in file ', 1)[0]
+                shown.append(f'{message} in {function} ({where})' if function else message)
+            print(f"      {log['name']}, {log['build']}: {'; '.join(shown)}{verdict}")
         print(f"    {issue['url']}")
     if limit is not None and len(issues) > limit:
         print(f'{len(issues) - limit} more with --full')
@@ -597,7 +657,7 @@ def fatal_errors(db):
         parts.append(
             'RPCS3 wrote the state of ' + ', '.join(states) + ' at the fatal error (timeline types ["context"])'
         )
-    return '; '.join(parts)
+    return '; '.join(parts) + (f'. {PLAYER_VIEW}' if parts else '')
 
 
 def known_issues(facts):
@@ -766,7 +826,7 @@ def run(args):
             search_view(db, args, mask, base)
             return
         if args.command == 'issues':
-            issues_view(facts, args, mask)
+            issues_view(db, facts, args, mask)
             return
         is_summary = getattr(args, 'action', None) == 'summary'
         if is_summary:

@@ -352,6 +352,7 @@
       {"run": ["log", "summary"], "expect": [
         {"header": {"fatal": {"has": "23:28.739 RSX: Thread terminated due to fatal error: Verification failed (object: 0x0) (in file Emu\\RSX\\VK\\VKDraw.cpp:806[:3], in function 'bool VKGSRender::bind_texture_env(void)') (error=Not enough memory resources"}}},
         {"header": {"fatal": {"has": "not proof of the cause) [line 100361]; RPCS3 stopped emulation itself at 23:28.751 [line 100363]; RPCS3 wrote the state of main_thread, RSX at the fatal error"}}},
+        {"header": {"fatal": {"has": "at the fatal error (timeline types [\"context\"]). To a player, RPCS3 stopping on a fatal error looks like the picture freezing or going black"}}},
         {"header": {"gpu": "NVIDIA GeForce RTX 5070", "gpu_driver": "621.47.0.0", "VRAM allocation limit (MB)": "65536"}}]},
       {"run": ["search", "bind_texture_env"], "expect": [
         {"header": {"lines": 1, "distinct": 1}},
@@ -359,11 +360,12 @@
       {"run": ["timeline", "--type", "frozen"], "expect": [
         {"row": {"line": 100363, "summary": {"has": "0.012 s after a fatal error on RSX: Thread terminated due to fatal error: Verification failed (object: 0x0) (in file Emu\\RSX\\VK\\VKDraw.cpp:806"}}}]}]},
 
-    {"id": "P2.27", "title": "the known RPCS3 issues for the Prototype log: a cleaned-up title, the issue naming the serial first, its whole opening text and newest comments (needs the network)", "steps": [
+    {"id": "P2.27", "title": "the known RPCS3 issues for the Prototype log: a cleaned-up title, the issue naming the serial first, its whole opening text and newest comments, and its attached logs ending in this log's fatal error (needs the network)", "steps": [
       {"run": ["log", "index", "{proto_0408}"]},
       {"run": ["issues"], "expect": [
         {"header": {"queries": ["repo:RPCS3/rpcs3 is:issue in:title \"PROTOTYPE\"", "repo:RPCS3/rpcs3 is:issue BLUS30145"]}},
-        {"row": {"number": 19465, "state": "open", "names_serial": true, "body": {"has": "it goes to switch to the cut scene it just goes black and stops responding. Last working build v0.0.42-19938"}, "newest_comments.0.body": {"has": ""}}}, {"where": {"state": "open"}, "in_order": [{"number": 19465}, {"number": 19939}]}]}]},
+        {"row": {"number": 19465, "state": "open", "names_serial": true, "body": {"has": "it goes to switch to the cut scene it just goes black and stops responding. Last working build v0.0.42-19938"}, "newest_comments.0.body": {"has": ""}, "attached_logs.0.same_fatal": true}},
+        {"header": {"fatal_functions": ["VKGSRender::bind_texture_env"], "same_fatal_in.0": {"prefix": "#19465 ("}, "evidence": {"has": "not on the description alone. Attached logs that end in the same fatal error: #19465 ("}}}, {"where": {"state": "open"}, "in_order": [{"number": 19465}, {"number": 19939}]}]}]},
 
     {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
       {"run": ["index", "{eboot}"]},
@@ -507,10 +509,13 @@
       {"mcp": "log_summary", "text": ["(MCP known_issues) reads the issues that name the game"]}]},
     {"id": "P5.12", "title": "MCP: the Prototype RSX fatal error's place, RPCS3's stop and the GPU driver, from the tools alone", "steps": [
       {"mcp": "case_open", "case": {"logs": ["{proto_0408}"]}, "max_seconds": 120, "text": ["current log: prototype-hang-20261208-0408.log"]},
-      {"mcp": "log_summary", "text": ["fatal=23:28.739 RSX: Thread terminated due to fatal error: Verification failed (object: 0x0) (in file Emu\\RSX\\VK\\VKDraw.cpp:806[:3]", "RPCS3 wrote the state of main_thread, RSX at the fatal error", "gpu_driver=621.47.0.0"]},
+      {"mcp": "log_summary", "text": ["fatal=23:28.739 RSX: Thread terminated due to fatal error: Verification failed (object: 0x0) (in file Emu\\RSX\\VK\\VKDraw.cpp:806[:3]", "RPCS3 wrote the state of main_thread, RSX at the fatal error",
+        "To a player, RPCS3 stopping on a fatal error looks like the picture freezing or going black", "gpu_driver=621.47.0.0"]},
       {"mcp": "log_search", "args": {"text": "bind_texture_env"}, "text": ["in function 'bool VKGSRender::bind_texture_env(void)') (error=Not enough memory resources are available to process this command. (0x8)) [line 100361]"]}]},
-    {"id": "P5.13", "title": "MCP: known_issues puts the Prototype issue that names the serial first, with its newest comments (needs the network)", "steps": [
+    {"id": "P5.13", "title": "MCP: known_issues puts the Prototype issue that names the serial first, with its newest comments and attached logs that end in the same fatal error (needs the network)", "steps": [
       {"mcp": "case_open", "case": {"logs": ["{proto_0408}"]}, "max_seconds": 120, "text": ["current log: prototype-hang-20261208-0408.log"]},
-      {"mcp": "known_issues", "text": ["in:title \"PROTOTYPE\"", "#19465 open, names BLUS30145", "newest 3 of", "https://github.com/RPCS3/rpcs3/issues/19465"]}]}
+      {"mcp": "known_issues", "text": ["in:title \"PROTOTYPE\"", "#19465 open, names BLUS30145", "newest 3 of",
+        "Attached logs that end in the same fatal error: #19465 (",
+        "(the same function as this log)", "https://github.com/RPCS3/rpcs3/issues/19465"]}]}
   ]
 }

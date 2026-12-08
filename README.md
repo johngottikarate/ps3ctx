@@ -30,7 +30,7 @@ For an EBOOT (decrypted):
     python -m ps3ctx fn 0x52248c
     python -m ps3ctx xrefs "cellAudioPortOpen"
 
-Caches live in `%LOCALAPPDATA%\ps3ctx`. Your files never leave the machine. The one network call is `issues` (MCP `known_issues`): it sends the game's title and serial from the log header to GitHub's public issue search, nothing else, and keeps the answer for a day.
+Caches live in `%LOCALAPPDATA%\ps3ctx`. Your files never leave the machine. The one network call is `issues` (MCP `known_issues`): it sends the game's title and serial from the log header to GitHub's public issue search, then reads the found issues' comments and up to nine RPCS3 logs other players attached to them, keeping only their build and fatal-error lines. Nothing from your files is sent; answers are kept for a day.
 
 ## Using it from an AI assistant (MCP)
 
@@ -49,9 +49,9 @@ Codex (`config.toml`):
 
 ## How it was tested
 
-- **57 synthetic tests**: `python -m unittest discover -s ps3ctx/tests`.
+- **58 synthetic tests**: `python -m unittest discover -s ps3ctx/tests`.
 - **54 real-file acceptance checks** on Blitz, Split/Second, Saints Row 2, Tales of Xillia, Prototype and Need for Speed: ProStreet logs, an EBOOT, cdb dumps and captures: `python -m ps3ctx.tests.acceptance_local`. Only names, SHA-1s, counts and times are committed; the files stay on the machine that made them, so the checks skip what you do not have. Each new feature is checked by turning it off and watching its check fail.
-- **Blind tests**: a fresh AI session gets only a case folder and the MCP server, and its diagnosis is graded against a key sealed before the run. Every raw-log read it needed became a feature. Seven cases, seventeen runs, 6.5 to 10 out of 10. The latest, the first run on a new game (Prototype), scored 8; the two raw-log reads it needed are now in the tools. See [blind testing](docs/blind-testing.md).
+- **Blind tests**: a fresh AI session gets only a case folder and the MCP server, and its diagnosis is graded against a key sealed before the run. Every raw-log read it needed became a feature. Seven cases, eighteen runs, 6.5 to 10 out of 10. The latest, the Prototype rerun, scored 8.5 with no raw-log reads, but ruled out the matching RPCS3 issue because its reports describe a black screen, not a fatal error; `known_issues` now compares the fatal errors in the issues' attached logs. See [blind testing](docs/blind-testing.md).
 
 ## Docs
 

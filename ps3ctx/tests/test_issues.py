@@ -1,4 +1,5 @@
 from contextlib import redirect_stdout
+import gzip
 import io
 import json
 import os
@@ -8,6 +9,7 @@ import unittest
 from unittest.mock import patch
 import urllib.error
 import urllib.parse
+import zipfile
 
 from ps3ctx.index import cache_dir
 from ps3ctx.log_cli import main
@@ -137,6 +139,98 @@ class IssueTests(unittest.TestCase):
         )
         self.assertIn('#11 open, opened', text.getvalue())
         self.assertIn('    newest 3 of 3 comments:\n      2026-02-01: comment 2: build works', text.getvalue())
+
+    def test_attached_logs_are_matched_by_the_function_their_fatal_error_names(self):
+        fatal = [
+            '·F 0:23:28.739000 {RSX [0x0000000]} SIG: Thread terminated due to fatal error: Verification failed',
+            "(in file C:\\build\\rpcs3\\Emu\\RSX\\VK\\VKDraw.cpp:806, in function 'bool VKGSRender::bind_texture_env()')"
+            ' (error=Not enough memory resources are available to process this command.(0x8))',
+        ]
+        log = self.path / 'fatal.txt'
+        log.write_text(
+            '\n'.join(
+                [
+                    'Current Time: 2026-04-01T12:00:00',
+                    '·! 0:00:00.400000 SYS: Title: [Some] "Game"™',
+                    '·! 0:00:00.400001 SYS: Serial: BLUS00001',
+                    *fatal,
+                ]
+            ),
+            encoding='utf-8',
+        )
+        query('log', 'index', str(log))
+
+        def attached(*lines):  # an RPCS3 log opens with a BOM and its build
+            return '\n'.join(['﻿RPCS3 v0.0.36-17979 Alpha | master', *lines]).encode('utf-8')
+
+        # Another player's log of the same failure: an older build that wrote the signature with (void).
+        same = gzip.compress(attached('·! 0:00:00.1 SYS: x', fatal[0], fatal[1].replace('()', '(void)')))
+        clean = attached('·! 0:00:00.1 SYS: x', '·E 0:01:00.0 RSX: something else')
+        other = io.BytesIO()
+        with zipfile.ZipFile(other, 'w') as archive:
+            archive.writestr(
+                'RPCS3.log',
+                attached(
+                    '·! 0:00:00.1 SYS: x',
+                    '·F 0:02:00.0 {PPU[0x1000000] Thread (main_thread) [0x1]} SIG: Thread terminated: Unknown',
+                    "(in file C:\\b\\rpcs3\\Emu\\Cell\\PPUThread.cpp:12, in function 'void ppu_thread::cpu_task()')",
+                ),
+            )
+            archive.writestr('save.bin', b'\0')
+        files = {'1001': same, '1002': clean, '1003': other.getvalue()}
+        link = 'https://github.com/user-attachments/files/{}/{}'
+        title_q = 'repo:RPCS3/rpcs3 is:issue in:title "Some Game"'
+        serial_q = 'repo:RPCS3/rpcs3 is:issue BLUS00001'
+        replies = {
+            title_q: [
+                issue(
+                    5,
+                    'open',
+                    'Some Game black screen',
+                    '2026-05-01',
+                    f'[RPCS3.log.gz]({link.format(1001, "RPCS3.log.gz")})',
+                ),
+                issue(6, 'open', 'Some Game crash', '2026-04-01', f'see {link.format(1003, "logs.zip")}'),
+            ],
+            serial_q: [],
+        }
+        said = {5: [{'created_at': '2026-05-02T10:00:00Z', 'body': f'mine: {link.format(1002, "RPCS3.log")}'}]}
+        fake = self.fake(replies, said)
+
+        def urlopen(request, timeout):
+            url = urllib.parse.urlparse(request.full_url)
+            if url.netloc == 'github.com':
+                self.urls.append(request.full_url)
+                return Reply(files[url.path.split('/')[-2]])
+            return fake.new(request, timeout)
+
+        with patch('ps3ctx.issues.urllib.request.urlopen', urlopen):
+            out = query('issues')
+            again = query('issues')
+            with redirect_stdout(io.StringIO()) as text:
+                main(['issues'])
+        self.assertEqual(out, again)
+        self.assertEqual(sum('user-attachments' in u for u in self.urls), 3)  # each file is read once, then cached
+        five, six = out['results']
+        self.assertEqual(
+            [(a['name'], a['same_fatal'], len(a['fatals'])) for a in five['attached_logs']],
+            [('RPCS3.log', False, 0), ('RPCS3.log.gz', True, 1)],
+        )  # newest first
+        self.assertEqual(five['attached_logs'][1]['build'], 'RPCS3 v0.0.36-17979 Alpha')
+        self.assertEqual([(a['name'], a['same_fatal']) for a in six['attached_logs']], [('logs.zip/RPCS3.log', False)])
+        header = out['header']
+        self.assertEqual(header['fatal_functions'], ['VKGSRender::bind_texture_env'])
+        self.assertEqual(header['same_fatal_in'], ['#5 (1 of 2 attached logs)'])
+        self.assertEqual(header['attached_logs_read'], 3)
+        self.assertIn('not on the description alone', header['evidence'])
+        shown = text.getvalue()
+        self.assertIn(
+            'RPCS3.log.gz, RPCS3 v0.0.36-17979 Alpha: Thread terminated due to fatal error: Verification failed '
+            'in VKGSRender::bind_texture_env (VKDraw.cpp:806) (the same function as this log)',
+            shown,
+        )
+        self.assertIn('RPCS3.log, RPCS3 v0.0.36-17979 Alpha: no fatal error', shown)
+        self.assertIn('in ppu_thread::cpu_task (PPUThread.cpp:12) (not this log)', shown)
 
     def test_known_issues_offline_says_where_to_look(self):
         def down(request, timeout):
