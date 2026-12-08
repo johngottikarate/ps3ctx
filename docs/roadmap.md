@@ -1,8 +1,10 @@
 # Roadmap
 
-## Open gaps
+## Open gaps (from case 6, Tales of Xillia, 9/10)
 
-None known. The gaps from the third run of case 5 (9/10) are closed: each thread's longest and final silence and last message in `threads`, one interval's syscall rates against the one before in `calls`, and a thread's own lines through `timeline` with part of its name and type `raw`. The fourth run of case 5 then scored 9.5/10 with no raw-log reads. Next: a new game, to find what Saints Row 2 and Split/Second did not exercise.
+- **Free-text search of the log.** The session grepped the log for module and call names (`cellPad`, `cellGameDataCheck`, `sys_ppu_thread_yield`, "Possible deadlock"); no tool searches line text.
+- **A call's rate before the first usage list.** RPCS3's first list came at 0:40.8 and holds each call's whole total so far, so `calls` gives no rate for it; the session read the list to see that `sys_ppu_thread_yield` had run about 5 million a second since boot.
+- **The controller setup.** The header has the audio and microphone settings but not the pad handler or whether a pad was connected; the session grepped the input lines.
 
 ## Next steps
 
