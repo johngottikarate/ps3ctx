@@ -2,7 +2,7 @@
 
 ## Open gaps
 
-None known. The gap from the third run of case 6 is closed: `issues` (MCP `known_issues`) reads the RPCS3 issues that name the game. Next: a fourth run of case 6.
+None known. The gap from the third run of case 6 is closed: `issues` (MCP `known_issues`) reads the RPCS3 issues that name the game, and the fourth run of case 6 scored 10/10 with no raw-log reads. Next: a new game (case 7).
 
 ### Closed in this round (from the third run of case 6, 8/10, no raw-log reads)
 
