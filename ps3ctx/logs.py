@@ -28,8 +28,12 @@ SETTINGS = re.compile(
     r'|Read Depth Buffer|Handle RSX Memory Tiling|Strict Rendering Mode|Strict Texture Flushing|Multithreaded RSX'
     r'|Force CPU Blit|Disable Blit Engine Upscaling|Asynchronous Texture Streaming|Disable ZCull Occlusion Queries'
     r'|Accurate SPU DMA|Accurate RSX reservation access|Accurate Cache Line Stores|RSX FIFO Fetch Accuracy'
-    r'|SPU Block Size|SPU XFloat Accuracy|Preferred SPU Threads):\s*(.+)$'
+    r'|SPU Block Size|SPU XFloat Accuracy|Preferred SPU Threads|VRAM allocation limit \(MB\)):\s*(.+)$'
 )
+# RPCS3 writes where a fatal error happened (source file, function, the OS's last error code) on the line after it,
+# without a log prefix. CI builds name the file by its full build path: keep the part from the source tree on.
+FATAL_PLACE = re.compile(r'^\(in file ')
+BUILD_PATH = re.compile(r'(?<=in file )\S*[\\/]rpcs3[\\/](?=\S*[\\/])')
 GAME = ('Title:', 'Serial:', 'Version:')
 # Audio and microphone settings from the "Audio" section of the configuration dump, under their header names.
 AUDIO = {
@@ -50,7 +54,7 @@ USAGE_COUNT = re.compile(r'^\s*⁂\s+(\w+)\s+\[(\d+)\]')
 PAD = re.compile(
     r"^(?:gui_pad_thread: )?Pad (\d+): device='.*', handler=([^,]+), VID=(0x[0-9a-fA-F]+), PID=(0x[0-9a-fA-F]+)"
 )
-LOG_CACHE_VERSION = 17
+LOG_CACHE_VERSION = 18
 RAW = namedtuple('Raw', 'line gtime level kind tid thread hle lr addr library channel text')
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -180,7 +184,7 @@ def log_index(path):
             checked = hashlib.sha1()
             usage = frame_count = None
             ports = {True: {}, False: {}}  # the emulation pad thread's list, and the GUI's
-            first = last = None
+            first = last = previous = None
             n = 0
             with path.open('rb') as src:
                 for n, data in enumerate(src, 1):
@@ -188,7 +192,15 @@ def log_index(path):
                     line = data.decode('utf-8-sig' if n == 1 else 'utf-8', 'replace').rstrip('\r\n')
                     raw = parse(line, n)
                     if raw is None:
-                        if usage and (m := USAGE_COUNT.match(line)):
+                        fatal, previous = previous, None
+                        if fatal is not None and fatal.level == 'F' and FATAL_PLACE.match(line):
+                            # One error with its place: the event, the frozen notice and log search all see it.
+                            whole = detect.fatal_place(fatal, BUILD_PATH.sub('', line.strip()))
+                            if batch and batch[-1] is fatal:
+                                batch[-1] = whole
+                            else:
+                                db.execute('UPDATE raw SET text=? WHERE line=?', (whole.text, whole.line))
+                        elif usage and (m := USAGE_COUNT.match(line)):
                             count = int(m[2])
                             db.execute('INSERT INTO counts VALUES (?,?,?,?)', (n, usage.gtime, m[1], count))
                             if m[1] == 'sys_rsx_context_attribute':
@@ -199,6 +211,7 @@ def log_index(path):
                             detect.block_line(n, line)  # thread-context dumps RPCS3 writes without a log prefix
                         continue
                     detect.end_block(raw)
+                    previous = raw
                     if raw.channel == 'SYS' and raw.text.startswith(GAME):
                         name, _, value = raw.text.partition(':')
                         if value.strip():
@@ -212,7 +225,10 @@ def log_index(path):
                     usage = raw if raw.thread == 'PPU Syscall Usage Thread' else None
                     frame_count = None
                     if 'Found Vulkan-compatible GPU:' in raw.text:
-                        facts['gpu'] = raw.text.partition('GPU:')[2].split(' running on')[0].strip(" '")
+                        found = raw.text.partition('GPU:')[2]
+                        facts['gpu'] = found.split(' running on')[0].strip(" '")
+                        if m := re.search(r'running on driver (\S+)', found):
+                            facts['gpu_driver'] = m[1]
                     if (
                         raw.channel == 'ppu_loader'
                         and 'executable hash' in raw.text.lower()

@@ -772,6 +772,66 @@ class LogTests(unittest.TestCase):
             ],
         )
 
+    def test_fatal_error_place_leads_the_summary_with_gpu_driver_and_vram_limit(self):
+        rsx = '{RSX [0x58749cc]} '
+        before = [
+            'Current Time: 2026-04-01T12:00:00',
+            'Video:',
+            '  Renderer: Vulkan',
+            '  Vulkan:',
+            '    VRAM allocation limit (MB): 4096',
+            "·A 0:00:00.196884 {Vulkan Device Enumeration Thread} RSX: Found Vulkan-compatible GPU: 'Some GPU' running on driver 1.2.3.4",
+            '·! 0:00:00.400000 SYS: Title: Some Game',
+            '·! 0:00:00.400001 SYS: Serial: BLUS00001',
+        ]
+        prefixed = sum(1 for line in before if line.startswith('·')) + 2  # the dump's opening line and the fatal
+        # Enough lines that the fatal error is the last of a full insert batch: its place is joined after it is stored.
+        filler = [f'·! 0:00:{1 + i / 10000:09.6f} {{Some Thread}} SYS: tick {i}' for i in range(2048 - prefixed)]
+        lines = [
+            *before,
+            *filler,
+            f'·! 0:00:09.000000 {rsx}SYS: ',
+            "PPU[0x1000000] main_thread's thread context:",
+            'PPU[0x1000000]; State: 0x224[w|s|mem]',
+            'In function: sys_semaphore_wait',
+            "rsx::thread's thread context:",
+            'FIFO: EXEC=0x58748c0, GET=0x58749cc, PUT=0x5882b80, REF=0x00000001',
+            f'·F 0:00:09.000100 {rsx}SIG: Thread terminated due to fatal error: Verification failed (object: 0x0)',
+            r"(in file D:\a\rpcs3\rpcs3\rpcs3\Emu\RSX\VK\VKDraw.cpp:806[:3], in function 'bool VKGSRender::bind_texture_env(void)') (error=Not enough memory resources are available to process this command. (0x8))",
+            f'·W 0:00:09.012000 {rsx}SYS: Emulation has been frozen! You can either use debugger tools to inspect current emulation state or terminate it.',
+            '·! 0:00:12 {Performance Sensor} PERF: sample',
+        ]
+        log = self.path / 'fatal.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        place = (
+            r"Verification failed (object: 0x0) (in file Emu\RSX\VK\VKDraw.cpp:806[:3], "
+            "in function 'bool VKGSRender::bind_texture_env(void)') (error=Not enough memory resources"
+        )
+        header = query('log', 'summary')['header']
+        self.assertEqual((header['gpu'], header['gpu_driver']), ('Some GPU', '1.2.3.4'))
+        self.assertEqual(header['VRAM allocation limit (MB)'], '4096')
+        self.assertIn('0:09.000 RSX: Thread terminated due to fatal error: ' + place, header['fatal'])
+        self.assertIn('not proof of the cause)', header['fatal'])
+        self.assertIn('[line 2058]; RPCS3 stopped emulation itself at 0:09.012 [line 2060]', header['fatal'])
+        self.assertTrue(
+            header['fatal'].endswith(
+                'RPCS3 wrote the state of main_thread, RSX at the fatal error (timeline types ["context"])'
+            )
+        )
+        found = query('search', 'bind_texture_env')['results']  # the stored line carries its place
+        self.assertEqual([(r['level'], r['line']) for r in found], [('F', 2058)])
+        self.assertIn(place, found[0]['text'])
+        with redirect_stdout(io.StringIO()) as text:
+            main(['search', 'bind_texture_env'])
+        self.assertIn('(0x8))', text.getvalue())  # a fatal error is printed whole, not cut in the middle
+        events = {r['type']: r['summary'] for r in query('timeline', '--type', 'error', '--type', 'frozen')['results']}
+        self.assertIn(place, events['error'])
+        self.assertIn(
+            '0.012 s after a fatal error on RSX: Thread terminated due to fatal error: ' + place, events['frozen']
+        )
+        self.assertIn("the thread's last OS error code", events['frozen'])
+
     def test_cellaudio_loop_signature_is_main_thread_only_and_shows_ppu_threads(self):
         ppu = 'be8c27615beccf058308e16989545a6357027934'
 

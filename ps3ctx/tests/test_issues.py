@@ -58,7 +58,7 @@ class IssueTests(unittest.TestCase):
             '\n'.join(
                 [
                     'Current Time: 2026-04-01T12:00:00',
-                    '·! 0:00:00.400000 SYS: Title: Some "Game"',
+                    '·! 0:00:00.400000 SYS: Title: [Some] "Game"™',
                     '·! 0:00:00.400001 SYS: Serial: BLUS00001',
                     '·! 0:00:01.000000 {PPU[0x1000000] Thread (main_thread) [0x1]} sys_timer: tick',
                 ]
@@ -68,10 +68,14 @@ class IssueTests(unittest.TestCase):
         query('log', 'index', str(log))
         self.urls = []
 
-    def fake(self, by_query):
+    def fake(self, by_query, comments=None):
         def urlopen(request, timeout):
             self.urls.append(request.full_url)
-            q = urllib.parse.parse_qs(urllib.parse.urlparse(request.full_url).query)['q'][0]
+            url = urllib.parse.urlparse(request.full_url)
+            if url.path.endswith('/comments'):
+                number = int(url.path.split('/')[-2])
+                return Reply(json.dumps((comments or {}).get(number, [])).encode())
+            q = urllib.parse.parse_qs(url.query)['q'][0]
             return Reply(json.dumps({'items': by_query[q]}).encode())
 
         return patch('ps3ctx.issues.urllib.request.urlopen', urlopen)
@@ -87,37 +91,52 @@ class IssueTests(unittest.TestCase):
                     'open',
                     'Some Game hangs on the first logo',
                     '2025-05-01',
-                    '### Quick summary\n[log](https://x/a.log) hangs at 10.0.0.7',
+                    '### Quick summary\n[log](https://x/a.log) hangs at 10.0.0.7 ' + 'x' * 600,
                 ),
                 issue(9, 'open', 'Fix Some Game', '2026-06-01', pull=True),
+                issue(11, 'open', 'Some Game 2 black screen', '2026-07-01'),  # a title word, another game
             ],
             serial_q: [
                 issue(5, 'open', 'Some Game hangs on the first logo', '2025-05-01'),
                 issue(7, 'open', 'BLUS00001 audio', '2026-02-01'),
             ],
         }
-        with self.fake(replies):
+        said = [
+            {'created_at': f'2026-0{n}-01T10:00:00Z', 'body': f'comment {n}: [build](https://x/b) works'}
+            for n in range(1, 5)
+        ]
+        with self.fake(replies, {5: said}):
             out = query('issues')
             again = query('issues')
-        self.assertEqual(len(self.urls), 2)  # the second question came from the day's cache
+        self.assertEqual(len(self.urls), 5)  # two searches, three open issues' comments; then the day's cache
         self.assertEqual(out, again)
-        self.assertEqual([i['number'] for i in out['results']], [7, 5, 2])  # open first, newest first; no pull requests
-        self.assertEqual((out['header']['open'], out['header']['closed']), (2, 1))
+        # Open first; those naming the serial before a title-word match; newest first; no pull requests.
+        self.assertEqual([i['number'] for i in out['results']], [7, 5, 11, 2])
+        self.assertEqual((out['header']['open'], out['header']['closed']), (3, 1))
         five = out['results'][1]
-        self.assertEqual(five['body'], 'Quick summary log hangs at <ip#1>')
+        self.assertEqual(five['body'], 'Quick summary log hangs at <ip#1> ' + 'x' * 600)  # the whole opening text
         self.assertNotIn('10.0.0.7', json.dumps(out))  # IPs in issue text are masked like everything else
         self.assertNotIn('](', five['body'])
+        self.assertEqual(
+            five['newest_comments'],
+            [{'created': f'2026-0{n}-01', 'body': f'comment {n}: build works'} for n in (2, 3, 4)],
+        )
         sent = ' '.join(urllib.parse.unquote_plus(u) for u in self.urls)
-        self.assertIn('"Some Game"', sent)  # quotes in the title are dropped from the query
+        self.assertIn('"Some Game"', sent)  # quotes, brackets and the trademark sign are dropped from the query
+        self.assertNotIn('™', sent)
+        self.assertIn('/repos/RPCS3/rpcs3/issues/5/comments', sent)  # comments are asked for by issue number
         self.assertNotIn('main_thread', sent)
         self.assertNotIn('2026-04-01', sent)
         with redirect_stdout(io.StringIO()) as text:
-            with self.fake(replies):
+            with self.fake(replies, {5: said}):
                 main(['issues'])
-        self.assertIn('2 open, 1 closed', text.getvalue())
+        self.assertIn('3 open, 1 closed', text.getvalue())
         self.assertIn(
-            '#5 open, opened 2022-08-05, updated 2025-05-01, 3 comments [Regression]: Some Game hangs', text.getvalue()
+            '#5 open, names BLUS00001, opened 2022-08-05, updated 2025-05-01, 3 comments [Regression]: Some Game hangs',
+            text.getvalue(),
         )
+        self.assertIn('#11 open, opened', text.getvalue())
+        self.assertIn('    newest 3 of 3 comments:\n      2026-02-01: comment 2: build works', text.getvalue())
 
     def test_known_issues_offline_says_where_to_look(self):
         def down(request, timeout):

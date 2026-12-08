@@ -46,6 +46,12 @@ PATCH_LINE = re.compile(r"Applied patch \(hash='(?:[A-Z]+-)?([^']*)', descriptio
 WARN_CHANNELS = {'RSX', 'SYS', 'VK', 'GL', 'sys_rsx'}
 WARN_NOISE = re.compile(r'ROP reads from|NOPed out due to empty regions|\(\): Mapped address')
 FROZEN = 'Emulation has been frozen'
+# RPCS3 ends a failed check's message with the thread's last OS error code, whatever call set it.
+OS_ERROR = re.compile(r'\((?:error|errno)=')
+OS_ERROR_NOTE = (
+    " (the error=/errno= part is the thread's last OS error code, which RPCS3 adds to any failed check:"
+    ' it can come from an earlier, unrelated call, so it is not proof of the cause)'
+)
 # Guest memory the game mapped and unmapped, from RPCS3's syscall logging (the same for every game).
 HEX = r'(0x[0-9a-fA-F]+)'
 SHM_ALLOC = re.compile(r'^sys_mmapper_allocate_shared_memory\w*\(.*?\bsize=' + HEX)
@@ -402,6 +408,16 @@ class Detector:
                 pending = self.sockets[sock][3]
                 self.finish_socket(sock, row, 'EINPROGRESS then success' if pending else 'success')
 
+    def fatal_place(self, row, place):
+        """Join a fatal error to its place (file, function, OS error), which RPCS3 logs on the next line."""
+        whole = row._replace(text=f'{row.text} {place}')
+        for state in self.errors.values():
+            if state[0] is row:
+                state[0] = whole
+        if self.last_fatal is row:
+            self.last_fatal = whole
+        return whole
+
     def block_line(self, n, line):
         """Collect lines without a log prefix that follow a log line (RPCS3's thread-context dumps)."""
         if self.last_row is not None and len(self.block) < CONTEXT_LINES:
@@ -606,6 +622,8 @@ class Detector:
             fatal = self.last_fatal
             if fatal:
                 text = f'RPCS3 stopped emulation itself, {row.gtime - fatal.gtime:.3f} s after a fatal error on {fatal.thread}: {fatal.text}'
+                if OS_ERROR.search(fatal.text):
+                    text += OS_ERROR_NOTE
             else:
                 text = 'RPCS3 stopped emulation itself (no fatal error logged before it)'
             self.emit('frozen', row, text, after=fatal.line if fatal else None)
@@ -952,7 +970,7 @@ class Detector:
             self.emit(
                 'error',
                 row,
-                row.text,
+                row.text + (OS_ERROR_NOTE if level == 'F' and OS_ERROR.search(row.text) else ''),
                 channel=channel,
                 level=level,
                 count=count,

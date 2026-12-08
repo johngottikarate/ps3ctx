@@ -529,9 +529,8 @@ def search_view(db, args, mask, base):
         span = f"lines {r['line']}–{r['last_line']}" if r['last_line'] > r['line'] else f"line {r['line']}"
         thread = r['thread'] or '-'
         note = COMPILER_NOTE if r['compiler_note'] else ''
-        print(
-            f"{clock(r['first'])} ({wall}) {level}{thread}  {r['channel']}: {clip(r['text'], 200)}{repeat}{note} [{span}]"
-        )
+        text = r['text'] if r['level'] == 'F' else clip(r['text'], 200)  # a fatal error arrives whole, with its place
+        print(f"{clock(r['first'])} ({wall}) {level}{thread}  {r['channel']}: {text}{repeat}{note} [{span}]")
     if limit is not None and len(rows) > limit:
         print(f'{len(rows) - limit} more distinct lines with --full, or narrow with --from/--to/--thread')
 
@@ -548,6 +547,8 @@ def issues_view(facts, args, mask):
         issue['type'] = 'issue'
         issue['title'] = mask.text(issue['title'])
         issue['body'] = mask.text(issue['body'])
+        for comment in issue.get('newest_comments', ()):
+            comment['body'] = mask.text(comment['body'])
     name = ' '.join(f'{title or ""} ({serial})'.split()) if serial else title
     opened = sum(1 for i in issues if i['state'] == 'open')
     if args.json:
@@ -562,15 +563,41 @@ def issues_view(facts, args, mask):
     limit = None if args.full else 15
     for issue in issues[:limit]:
         labels = f" [{', '.join(issue['labels'])}]" if issue['labels'] else ''
+        serial_note = f', names {serial}' if serial and issue.get('names_serial') else ''
         print(
-            f"#{issue['number']} {issue['state']}, opened {issue['created']}, updated {issue['updated']}, "
+            f"#{issue['number']} {issue['state']}{serial_note}, opened {issue['created']}, updated {issue['updated']}, "
             f"{issue['comments']} comments{labels}: {issue['title']}"
         )
         if issue['body']:
-            print(f"    {clip(issue['body'], 260)}")
+            print(f"    {issue['body']}")
+        newest = issue.get('newest_comments', [])
+        if newest:
+            print(f'    newest {len(newest)} of {issue["comments"]} comments:')
+        for comment in newest:
+            print(f"      {comment['created']}: {comment['body']}")
         print(f"    {issue['url']}")
     if limit is not None and len(issues) > limit:
         print(f'{len(issues) - limit} more with --full')
+
+
+def fatal_errors(db):
+    """The log's fatal errors, RPCS3 stopping emulation, and the thread states it wrote: the summary leads with them,
+    whatever the event list's budget reaches."""
+    parts = [
+        f'{clock(t)} {thread}: {text} [line {line}]'
+        for t, thread, text, line in db.execute(
+            "SELECT gtime,thread,summary,line FROM events WHERE type='error' AND json_extract(fields,'$.level')='F' "
+            'ORDER BY gtime LIMIT 3'
+        )
+    ]
+    for t, line in db.execute("SELECT gtime,line FROM events WHERE type='frozen' ORDER BY gtime LIMIT 1"):
+        parts.append(f'RPCS3 stopped emulation itself at {clock(t)} [line {line}]')
+    states = [r[0] for r in db.execute("SELECT DISTINCT thread FROM events WHERE type='context' ORDER BY gtime")]
+    if states:
+        parts.append(
+            'RPCS3 wrote the state of ' + ', '.join(states) + ' at the fatal error (timeline types ["context"])'
+        )
+    return '; '.join(parts)
 
 
 def known_issues(facts):
@@ -578,12 +605,21 @@ def known_issues(facts):
     title, serial = facts.get('title'), facts.get('serial')
     if not (title or serial):
         return None
-    query = quote_plus(f'is:issue "{title}"' if title else f'is:issue {serial}')
-    links = [f'open issues https://github.com/RPCS3/rpcs3/issues?q={query}']
+    from .issues import title_words
+
+    words = title_words(title) if title else ''
+    links = []
+    if words:
+        links.append(
+            f'issues https://github.com/RPCS3/rpcs3/issues?q={quote_plus(f"is:issue {chr(34)}{words}{chr(34)}")}'
+        )
     if serial:
+        links.append(
+            f'issues naming the serial https://github.com/RPCS3/rpcs3/issues?q={quote_plus(f"is:issue {serial}")}'
+        )
         links.append(f'compatibility https://rpcs3.net/compatibility?g={quote_plus(serial)}')
-    if title:
-        links.append(f'wiki https://wiki.rpcs3.net/index.php?search={quote_plus(title)}')
+    if words:
+        links.append(f'wiki https://wiki.rpcs3.net/index.php?search={quote_plus(words)}')
     name = ' '.join(f'{title or ""} ({serial})'.split()) if serial else title
     return (
         f'Before blaming settings or the game, check whether this is a known RPCS3 bug for {name}: '
@@ -718,6 +754,8 @@ def run(args):
         image = image_for(stack, facts, args.eboot)
         mask = Mask(cache_dir(), args.show_ips)
         header = mask.apply(header)
+        if 'gpu_driver' in facts:  # a version number, not private, though one like 23.10.1.0 reads as an IP
+            header['gpu_driver'] = facts['gpu_driver']
         if args.command == 'threads':
             threads_view(db, args, mask, base)
             return
@@ -741,6 +779,8 @@ def run(args):
             header['frames_per_interval'] = facts.get('frames') or ','.join(
                 frames if args.full or len(frames) <= 16 else frames[:8] + ['…'] + frames[-7:]
             )
+            if ending := fatal_errors(db):
+                header['fatal'] = mask.text(ending)
         if args.json:
             print('{"header":' + json.dumps(header) + ',"results":[', end='')
         else:
@@ -772,14 +812,18 @@ def run(args):
                 full_text = row['fields'].pop('full_text', None)
                 if full_text and not is_summary:
                     row['summary'] = full_text  # every call outside the summary
-                if row['type'] not in (
-                    'match',
-                    'patch',
-                    'mem',
-                    'frozen',
-                    'context',
-                    'usage',
-                ):  # written by ps3ctx and must arrive whole
+                if (
+                    row['type']
+                    not in (
+                        'match',
+                        'patch',
+                        'mem',
+                        'frozen',
+                        'context',
+                        'usage',
+                    )
+                    and row['fields'].get('level') != 'F'
+                ):  # written by ps3ctx, or a fatal error: must arrive whole
                     row['summary'] = clip(row['summary'], 180)
                 if (
                     row['type'] == 'raw'

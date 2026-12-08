@@ -2,9 +2,17 @@
 
 ## Open gaps
 
-None known. The gap from the third run of case 6 is closed: `issues` (MCP `known_issues`) reads the RPCS3 issues that name the game, and the fourth run of case 6 scored 10/10 with no raw-log reads. Next: a new game (case 7).
+None known. The gaps from the first run of case 7 (Prototype, an RSX fatal error, 8/10) are closed. Next: rerun case 7 with the same sealed key.
 
-### Closed in this round (from the third run of case 6, 8/10, no raw-log reads)
+### Closed in this round (from the first run of case 7, 8/10, two raw-log reads)
+
+- **The fatal error's place.** RPCS3 writes where a fatal error happened (`VKDraw.cpp:806`, `VKGSRender::bind_texture_env`, the OS's last error code) on the line after the `·F` line, without a log prefix. No tool showed it and `search` could not find it, so the session read the log.
+- **The summary's reach.** The summary lists events from the start of the log, so on a 24-minute run its list ended at 7:13, long before the fatal error at 23:28.
+- **The issue's text and comments.** `known_issues` cut the issue's opening text mid-sentence and read no comments, so the session could not confirm the match (the reporter's builds and the bisect are in the comments).
+- **The title search.** `in:title "[PROTOTYPE]™"` finds nothing on GitHub; only the serial search found issue 19465.
+- **GPU driver and VRAM limit.** The header named the GPU but not its driver or the VRAM limit setting; the session grepped for them.
+
+### Closed after the third run of case 6 (8/10, no raw-log reads)
 
 - **Reading the known issues.** `known_issues` names the game's issue search, compatibility entry and wiki page, but no tool reads them, and a blind session works from the tools alone. All three runs of case 6 left the known bug unconfirmed; the third took the stalled load for a finished one and suggested the game was waiting for input. Issue 12465's title ("crash during first screen when input is detected") would have settled it. A tool could fetch the open RPCS3 issues whose title names the game (the GitHub search API, sending only the game's title).
 

@@ -11,6 +11,7 @@
     "split_1528": {"name": "splitsecond-freeze-20261207-1528.log", "sha1": "6af5b7d4bb1cf0e6bef0e4a8df7cb2d9960fd366"},
     "saints_1631": {"name": "saintsrow2-hang-20261207-1631.log", "sha1": "da863355ae5c90051e1d997a9884ac4ea83c1ade"},
     "xillia_1817": {"name": "talesofxillia-hang-20261207-1817.log", "sha1": "1d31f497d63cac0d7fe5f20941163c7cc2d25741"},
+    "proto_0408": {"name": "prototype-hang-20261208-0408.log", "sha1": "8d12ac8d0b1c3a64f8b4d7a5a860a1ecb03b9261"},
     "prostreet_1518": {"name": "prostreet-nocrash-20261207-1518.log", "sha1": "e6ab435b025268495c7b96d82a1e0d6e33a4a5af"},
     "drain_0646": {"name": "freeze-20261206-0646-racefix.log", "sha1": "499d191d0b3eafef1ffbf4933e2c782bbdde481a"},
     "watchdog_0330": {"name": "freeze-watchdogoff-20261206-0330.log", "sha1": "a7f3c628f11652cf20440fbb2ab87091e8942ea8"},
@@ -281,7 +282,7 @@
       {"run": ["log", "index", "{saints_1631}"]},
       {"run": ["log", "summary"], "expect": [
         {"header": {"Audio Renderer": "Cubeb", "Audio Device": "default", "Microphone Type": "Null", "Microphone Devices": "none",
-                    "known_issues": {"has": "known RPCS3 bug for Saints Row 2 (BLUS30201): open issues https://github.com/RPCS3/rpcs3/issues?q=is%3Aissue+%22Saints+Row+2%22, compatibility https://rpcs3.net/compatibility?g=BLUS30201"}}},
+                    "known_issues": {"has": "known RPCS3 bug for Saints Row 2 (BLUS30201): issues https://github.com/RPCS3/rpcs3/issues?q=is%3Aissue+%22Saints+Row+2%22, issues naming the serial https://github.com/RPCS3/rpcs3/issues?q=is%3Aissue+BLUS30201, compatibility https://rpcs3.net/compatibility?g=BLUS30201"}}},
         {"row": {"type": "usage", "summary": {"has": "sys_tty_write (6.4/s) and 2 more (quiet or rate list all)"}}}]},
       {"run": ["threads"], "expect": [
         {"header": {"logging_at_end": ["multi_voice thread", "Performance Sensor", "PPU Syscall Usage Thread"]}},
@@ -345,6 +346,24 @@
       {"run": ["issues"], "expect": [
         {"header": {"game": "Tales of Xillia (BLUS31006)"}},
         {"row": {"number": 12465, "state": "open", "title": {"has": "Tales of Xillia (and 2) crash during first screen when input is detected"}, "body": {"has": "Bandai Namco logo"}}}]}]},
+
+    {"id": "P2.26", "title": "an RSX fatal error (Prototype) without raw reads: the fatal's place in RPCS3's source, the summary's fatal line, the GPU driver and VRAM limit", "steps": [
+      {"run": ["log", "index", "{proto_0408}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"fatal": {"has": "23:28.739 RSX: Thread terminated due to fatal error: Verification failed (object: 0x0) (in file Emu\\RSX\\VK\\VKDraw.cpp:806[:3], in function 'bool VKGSRender::bind_texture_env(void)') (error=Not enough memory resources"}}},
+        {"header": {"fatal": {"has": "not proof of the cause) [line 100361]; RPCS3 stopped emulation itself at 23:28.751 [line 100363]; RPCS3 wrote the state of main_thread, RSX at the fatal error"}}},
+        {"header": {"gpu": "NVIDIA GeForce RTX 5070", "gpu_driver": "621.47.0.0", "VRAM allocation limit (MB)": "65536"}}]},
+      {"run": ["search", "bind_texture_env"], "expect": [
+        {"header": {"lines": 1, "distinct": 1}},
+        {"row": {"line": 100361, "level": "F", "thread": "RSX", "text": {"has": "VKDraw.cpp:806[:3], in function 'bool VKGSRender::bind_texture_env(void)')"}}}]},
+      {"run": ["timeline", "--type", "frozen"], "expect": [
+        {"row": {"line": 100363, "summary": {"has": "0.012 s after a fatal error on RSX: Thread terminated due to fatal error: Verification failed (object: 0x0) (in file Emu\\RSX\\VK\\VKDraw.cpp:806"}}}]}]},
+
+    {"id": "P2.27", "title": "the known RPCS3 issues for the Prototype log: a cleaned-up title, the issue naming the serial first, its whole opening text and newest comments (needs the network)", "steps": [
+      {"run": ["log", "index", "{proto_0408}"]},
+      {"run": ["issues"], "expect": [
+        {"header": {"queries": ["repo:RPCS3/rpcs3 is:issue in:title \"PROTOTYPE\"", "repo:RPCS3/rpcs3 is:issue BLUS30145"]}},
+        {"row": {"number": 19465, "state": "open", "names_serial": true, "body": {"has": "it goes to switch to the cut scene it just goes black and stops responding. Last working build v0.0.42-19938"}, "newest_comments.0.body": {"has": ""}}}, {"where": {"state": "open"}, "in_order": [{"number": 19465}, {"number": 19939}]}]}]},
 
     {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
       {"run": ["index", "{eboot}"]},
@@ -485,6 +504,13 @@
     {"id": "P5.11", "title": "MCP: known_issues names the Tales of Xillia issue that matches the endless load (needs the network)", "steps": [
       {"mcp": "case_open", "case": {"logs": ["{xillia_1817}"]}, "max_seconds": 60, "text": ["current log: talesofxillia-hang-20261207-1817.log"]},
       {"mcp": "known_issues", "text": ["RPCS3 issues for Tales of Xillia (BLUS31006)", "#12465 open", "crash during first screen when input is detected", "https://github.com/RPCS3/rpcs3/issues/12465"]},
-      {"mcp": "log_summary", "text": ["(MCP known_issues) reads the issues that name the game"]}]}
+      {"mcp": "log_summary", "text": ["(MCP known_issues) reads the issues that name the game"]}]},
+    {"id": "P5.12", "title": "MCP: the Prototype RSX fatal error's place, RPCS3's stop and the GPU driver, from the tools alone", "steps": [
+      {"mcp": "case_open", "case": {"logs": ["{proto_0408}"]}, "max_seconds": 120, "text": ["current log: prototype-hang-20261208-0408.log"]},
+      {"mcp": "log_summary", "text": ["fatal=23:28.739 RSX: Thread terminated due to fatal error: Verification failed (object: 0x0) (in file Emu\\RSX\\VK\\VKDraw.cpp:806[:3]", "RPCS3 wrote the state of main_thread, RSX at the fatal error", "gpu_driver=621.47.0.0"]},
+      {"mcp": "log_search", "args": {"text": "bind_texture_env"}, "text": ["in function 'bool VKGSRender::bind_texture_env(void)') (error=Not enough memory resources are available to process this command. (0x8)) [line 100361]"]}]},
+    {"id": "P5.13", "title": "MCP: known_issues puts the Prototype issue that names the serial first, with its newest comments (needs the network)", "steps": [
+      {"mcp": "case_open", "case": {"logs": ["{proto_0408}"]}, "max_seconds": 120, "text": ["current log: prototype-hang-20261208-0408.log"]},
+      {"mcp": "known_issues", "text": ["in:title \"PROTOTYPE\"", "#19465 open, names BLUS30145", "newest 3 of", "https://github.com/RPCS3/rpcs3/issues/19465"]}]}
   ]
 }
