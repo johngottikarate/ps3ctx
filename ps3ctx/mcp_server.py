@@ -262,7 +262,8 @@ TOOLS = [
         'or after that time against the interval before it, marking calls that stopped or started; without at, the '
         'average rate over from/to (or the whole log), with the first and last interval\'s rate. Use it before '
         'and after a hang to see what kept running. RPCS3\'s first list holds each call\'s total since the game '
-        'started: at with its time lists those totals, so you can see what ran before the first interval.',
+        'started: at with its time lists those totals, so you can see what ran before the first interval. The lists '
+        'count all the game\'s PPU threads together, so they do not say which thread made a call.',
         {
             'at': string('Game time; shows the usage interval ending at or after it.'),
             'from': WINDOW['from'],
@@ -338,7 +339,8 @@ TOOLS = [
         'CPU and RAM',
         'CPU and RAM samples from RPCS3\'s Performance Sensor about every 10 s (with the cores at 90% or more, '
         'or the busiest core: a pinned core with the game stopped means a thread is spinning), and ram-high when RAM '
-        'passes 95% of the PC\'s total (re-armed below 90%). The header gives ram_total_mb and ram_peak_mb. Without full, a long log shows '
+        'passes 95% of the PC\'s total (re-armed below 90%). The sensor\'s RAM is the whole PC\'s memory in use (all '
+        'programs), not RPCS3\'s own. The header gives ram_total_mb and ram_peak_mb. Without full, a long log shows '
         'about 30 evenly spaced samples plus every ram-high and the peak.',
         WINDOW,
         lambda a: ['perf', *window_args(a)],

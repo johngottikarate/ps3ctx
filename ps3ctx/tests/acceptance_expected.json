@@ -195,7 +195,9 @@
     {"id": "P2.14", "title": "RAM: ram-high at 95% of the PC's RAM in the 9:04 p.m. freeze and the 7:11 a.m. GPU freeze, not in the full match", "steps": [
       {"run": ["log", "index", "{join_freeze}"], "expect": [{"header": {"ram_total_mb": 32532, "ram_peak_mb": 32467}}]},
       {"run": ["perf"], "expect": [
+        {"header": {"ram_total_mb": 32532, "ram_peak_mb": 32467, "ram": {"has": "the whole PC's memory in use (all programs"}}},
         {"where": {"type": "ram-high"}, "count": 1},
+        {"row": {"type": "ram-high", "summary": {"has": "in use on the PC (all programs, not RPCS3 alone)"}}},
         {"row": {"type": "ram-high", "fields.ram_mb": 31049, "gtime": {"~": 153.826, "tol": 0.01}}},
         {"row": {"type": "perf", "fields.ram_mb": 32467, "gtime": {"~": 159.327, "tol": 0.01}}}]},
       {"run": ["log", "index", "{gpu_0711}"]},
@@ -325,7 +327,7 @@
         {"row": {"line": 11809, "thread": "main_thread", "text": {"has": "BLUS31006_INSTALL' not found"}}}]},
       {"run": ["search", "possible deadlock"], "expect": [{"count": 0}]},
       {"run": ["calls", "--at", "0:40"], "expect": [
-        {"header": {"first_list": {"~": 40.772, "tol": 0.01}}},
+        {"header": {"first_list": {"~": 40.772, "tol": 0.01}, "threads": {"has": "all the game's PPU threads together"}}},
         {"row": {"syscall": "sys_ppu_thread_yield", "status": "first list", "so_far": 35325586}}]},
       {"run": ["calls", "--from", "0:40", "--to", "1:10"], "expect": [
         {"row": {"syscall": "sys_ppu_thread_yield", "so_far": 35325586, "first_rate": {"~": 5288325, "tol": 1}}},
@@ -534,7 +536,7 @@
        "text": ["current log: join-freeze-20261206-210519.log"]},
       {"mcp": "loops", "text": ["main_thread  cellAudioPortOpen", "6484", "LR 0x421114 fn 0x420ed0"]},
       {"mcp": "quiet", "text": ["2:35.65", "(21:04:43.6", "quiet main_thread"]},
-      {"mcp": "perf", "text": ["ram-high", "RAM 31049 MB of 32532 MB (95%) in use", "RAM 32467 MB"]},
+      {"mcp": "perf", "text": ["ram-high", "RAM 31049 MB of 32532 MB (95%) in use on the PC (all programs, not RPCS3 alone)", "RAM 32467 MB", "ram=RPCS3's Performance Sensor gives the whole PC's memory in use"]},
       {"mcp": "log_summary", "text": ["PPU Threads=3", "2:47.36", "MATCH blitz-cellaudio-port-loop", "capture a stack dump while it is frozen",
                                       "not the cause [PPU Threads: 3]", "| fix RPCS3 source change, option B",
                                       "ram-high Performance Sensor  RAM 31049 MB of 32532 MB (95%) in use"]},
@@ -578,7 +580,7 @@
       {"mcp": "case_open", "case": {"logs": ["{saints_1631}"]}, "max_seconds": 60, "text": ["current log: saintsrow2-hang-20261207-1631.log"]},
       {"mcp": "threads", "text": ["main_thread (PPU 0x1000000)", "longest silence 32.1 s from 0:03.778 [line 2522]; then silent 74.2 s to the end (longer than any silence before it: where this thread stopped)", "then silent 75.0 s to the end (no longer than its silences before it", "timeline with --thread NAME --type raw"]},
       {"mcp": "loops", "args": {"from": "1:00"}, "text": ["sys_event_queue_create ×2157 (background: 6.3/s for 261 s before the calls stopped at 6:01.0–6:11.0 and 6.4/s after"]},
-      {"mcp": "calls", "args": {"at": "6:21"}, "text": ["Syscall rates in the interval 6:11.009–6:21.009", "sys_gpio_set 0.0/s (before 15/s) stopped", "sys_mutex_lock 511/s (before 511/s)"]},
+      {"mcp": "calls", "args": {"at": "6:21"}, "text": ["Syscall rates in the interval 6:11.009–6:21.009", "sys_gpio_set 0.0/s (before 15/s) stopped", "sys_mutex_lock 511/s (before 511/s)", "a rate does not say which thread made the calls"]},
       {"mcp": "timeline", "args": {"thread": "multi_voice", "types": ["raw"], "from": "6:00", "to": "6:00.1"}, "text": ["Detected headset device", "[line 142143]"]}]},
     {"id": "P5.9", "title": "MCP: the Tales of Xillia endless load's text search, first usage list and controller setup, from the tools alone", "steps": [
       {"mcp": "case_open", "case": {"logs": ["{xillia_1817}"]}, "max_seconds": 60, "text": ["current log: talesofxillia-hang-20261207-1817.log"]},

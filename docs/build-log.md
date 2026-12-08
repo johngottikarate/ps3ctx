@@ -240,3 +240,11 @@
 **Jonny** — **A label's source says whose notes it is** · 2026-12-08 08:51 -06:00 US Central
 
 **Jonny** — From run 26, which looked for `handoffs/freeze-handoff-2026-12-06.md` and could not read it. A label's `see` now prints as "source … (the Blitz revival project's own notes; not shipped with ps3ctx or in this case)", in `timeline` and in `stuck`. P5.4 checks it; printing the bare path fails it. Also renames the summary's disc-check helper so it no longer shares a name with `ird.disc_check`.
+
+**Jonny** — **Blind test, case 2, with known issues off** · 2026-12-08 09:13 -06:00 US Central
+
+**Jonny** — The Blitz room-menu audio freeze from its log alone, disc check on, lookup off. Score: 9.5/10, no raw-log reads. It found the `cellAudioPortOpen` loop (6,484 times from 0:37, LR 0x421114), main_thread stopping at 2:35.658 with the other threads at their usual pace, the Vulkan device loss 12 s later as a consequence, `PPU Threads` already 3, and asked for a stack dump; it said the deadlock is not proven. Half a point off for naming the PC's RAM at 100% as a possible second cause.
+
+**Jonny** — **The sensor's RAM and the usage lists say what they count** · 2026-12-08 09:13 -06:00 US Central
+
+**Jonny** — From run 27. RPCS3's Performance Sensor reads the whole PC's memory in use from the OS, not RPCS3's: `ram-high` now ends "in use on the PC (all programs, not RPCS3 alone)", and the `perf` header gives `ram_total_mb`, `ram_peak_mb` and that note (the MCP text already promised the two numbers there; only `log index` had them). `calls` says the usage lists add up all PPU threads, so a rate does not name a thread. Log caches move to version 27. P2.14, P2.23, P5.2 and P5.8 check it; removing any of the four fails them.

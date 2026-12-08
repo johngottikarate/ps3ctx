@@ -375,7 +375,7 @@ class Detector:
             self.emit(
                 'ram-high',
                 row,
-                f'RAM {ram} MB of {total} MB ({share:.0%}) in use',
+                f'RAM {ram} MB of {total} MB ({share:.0%}) in use on the PC (all programs, not RPCS3 alone)',
                 ram_mb=ram,
                 total_mb=total,
                 share=share,

@@ -470,13 +470,15 @@ def calls_view(db, args, mask, base):
     for r in rows:
         r.update(type='calls', gtime=gtime, line=line, thread='PPU Syscall Usage Thread')
     if args.json:
-        print(json.dumps({'header': {'title': title, 'first_list': blocks[0][0]}, 'results': rows}))
+        header = {'title': title, 'first_list': blocks[0][0], 'threads': CALLS_SCOPE}
+        print(json.dumps({'header': header, 'results': rows}))
         return
     if args.at is not None and pick == 0:
         print(title + '.')
     else:
         print(title + '. A call first listed in an interval has no rate there (the list gives its whole total so far).')
         print(first_list)
+    print(CALLS_SCOPE)
     if args.at is not None and any(r['status'] == 'stopped' for r in rows) and any(
         r['status'] == 'same pace' for r in rows
     ):
@@ -768,6 +770,14 @@ def issues_view(db, facts, args, mask):
         print(f'{len(issues) - limit} more with --full')
 
 
+# What RPCS3's own counters cover: the sensor's RAM is the whole PC's (GlobalMemoryStatusEx, /proc/meminfo), and
+# the PPU usage lists add up every thread.
+RAM_SCOPE = (
+    "RPCS3's Performance Sensor gives the whole PC's memory in use (all programs, as the OS counts it), not RPCS3's own"
+)
+CALLS_SCOPE = (
+    "RPCS3 counts each call over all the game's PPU threads together: a rate does not say which thread made the calls."
+)
 # Where a label's explanation came from: notes of the project that found it, not files a case or ps3ctx has.
 SOURCE_NOTE = "the Blitz revival project's own notes; not shipped with ps3ctx or in this case"
 
@@ -1002,6 +1012,8 @@ def run(args):
             header['clock_precision'] = 'log clock ±1 s (header)'
         if args.command == 'log':
             header.update(facts)
+        if args.command == 'perf':
+            header.update(ram_total_mb=facts.get('ram_total_mb'), ram_peak_mb=facts.get('ram_peak_mb'), ram=RAM_SCOPE)
         header['anchor_origin'] = base.isoformat() if base else None
         if getattr(args, 'action', None) == 'summary' and (hint := known_issues(facts)):
             from .issues import fatal_place

@@ -76,7 +76,13 @@ class LogTests(unittest.TestCase):
         header = query('log', 'index', str(log))['header']
         self.assertEqual((header['ram_total_mb'], header['ram_peak_mb']), (1024, 1000))
         self.assertEqual(query('rate')['results'], [])
-        rows = query('perf')['results']
+        perf = query('perf')
+        rows = perf['results']
+        # The sensor's RAM is the whole PC's, and the perf header says so.
+        self.assertEqual((perf['header']['ram_total_mb'], perf['header']['ram_peak_mb']), (1024, 1000))
+        self.assertIn("the whole PC's memory in use (all programs", perf['header']['ram'])
+        high = next(r for r in rows if r['type'] == 'ram-high')
+        self.assertTrue(high['summary'].endswith('in use on the PC (all programs, not RPCS3 alone)'))
         # One sample per 10 s; ram-high at 95% of the PC's RAM, again only after it fell below 90%.
         self.assertEqual([r['gtime'] for r in rows if r['type'] == 'perf'], [0, 12, 25])
         self.assertEqual([r['gtime'] for r in rows if r['type'] == 'ram-high'], [12, 30])
@@ -849,6 +855,8 @@ class LogTests(unittest.TestCase):
         text = out.getvalue()
         self.assertIn("RPCS3's first usage list is at 0:20.000 [line 10]", text)
         self.assertIn('sys_timer_usleep first listed (90 so far)', text)
+        self.assertIn("RPCS3 counts each call over all the game's PPU threads together", text)
+        self.assertIn('which thread', query('calls', '--at', '0:30')['header']['threads'])
 
     def test_thread_ids_long_lines_and_spu_compiler_notes(self):
         one = '{PPU[0x1000009] Thread (CThread) [0x00b34804]} '
