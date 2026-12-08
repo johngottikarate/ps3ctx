@@ -29,7 +29,7 @@ Used configuration:
 ·! 0:00:10.000000 {PPU Syscall Usage Thread} PPU: PPU Syscall Usage Stats:
   ⁂ sys_rsx_context_attribute [100]
 ·! 0:00:20.000000 {PPU Syscall Usage Thread} PPU: PPU Syscall Usage Stats:
-  ⁂ sys_rsx_context_attribute [110]
+  ⁂ sys_rsx_context_attribute [400]
 ·W 0:00:23.000000 {PPU[0x1] Thread (worker) [0x2000]} sys_net: sys_net_bnet_shutdown(s=8)
 ·E 0:00:23.000001 {PPU[0x1] Thread (worker) [0x2000]} sys_net: Socket error ENOTCONN
 ·W 0:00:23.000100 {PPU[0x1] Thread (worker) [0x2000]} sys_net: sys_net_bnet_close(s=8)

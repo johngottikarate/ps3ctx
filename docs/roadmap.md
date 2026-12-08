@@ -2,7 +2,11 @@
 
 ## Open gaps
 
-None known. The gap from the third run of case 7 (9/10) is closed. Next: a negative control, a game with open RPCS3 issues where none of them is the cause, so a run that links any failure to a known issue loses points.
+None known in frame counting. Next: the negative control (case 8, Armored Core 4 with a file missing from the game copy), so a run that links any failure to a known issue loses points.
+
+### Closed in this round (found while preparing case 8)
+
+- **False zero frames from load bursts.** Armored Core 4 does not present through `sys_rsx_context_attribute`; it calls it only while loading. The case 8 log read `0,0,0,363,0` with two zero flags while RPCS3 showed about 30 FPS: logs under six intervals skipped the check, and one burst over 30 made the whole counter trusted. The counter is now trusted only when it is steady (three or more intervals of 30 or more, in at least half the intervals from the first to the last of them); short logs are checked too.
 
 ### Closed in this round (from the third run of case 7, 9/10, no raw-log reads)
 

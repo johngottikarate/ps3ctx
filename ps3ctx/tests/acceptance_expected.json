@@ -13,6 +13,8 @@
     "xillia_1817": {"name": "talesofxillia-hang-20261207-1817.log", "sha1": "1d31f497d63cac0d7fe5f20941163c7cc2d25741"},
     "proto_0408": {"name": "prototype-hang-20261208-0408.log", "sha1": "8d12ac8d0b1c3a64f8b4d7a5a860a1ecb03b9261"},
     "prostreet_1518": {"name": "prostreet-nocrash-20261207-1518.log", "sha1": "e6ab435b025268495c7b96d82a1e0d6e33a4a5af"},
+    "ac4_1207": {"name": "RPCS3-partial.log", "sha1": "75c58e66b131e404469c8429df11bd40459b7efb"},
+    "ac4_0530": {"name": "armoredcore4-missingfile-20261208-0530.log", "sha1": "9bb634345f5ff8e102b99fd5f6687a15cef02cb7"},
     "drain_0646": {"name": "freeze-20261206-0646-racefix.log", "sha1": "499d191d0b3eafef1ffbf4933e2c782bbdde481a"},
     "watchdog_0330": {"name": "freeze-watchdogoff-20261206-0330.log", "sha1": "a7f3c628f11652cf20440fbb2ab87091e8942ea8"},
     "join_freeze": {"name": "join-freeze-20261206-210519.log", "sha1": "50d32376326b35c39facac37dc1d06adbd8c3cd8"},
@@ -369,6 +371,18 @@
         {"header": {"queries": ["repo:RPCS3/rpcs3 is:issue in:title \"PROTOTYPE\"", "repo:RPCS3/rpcs3 is:issue BLUS30145"]}},
         {"row": {"number": 19465, "state": "open", "names_serial": true, "body": {"has": "it goes to switch to the cut scene it just goes black and stops responding. Last working build v0.0.42-19938"}, "newest_comments.0.body": {"has": ""}, "attached_logs.0.same_fatal": true}},
         {"header": {"fatal_functions": ["VKGSRender::bind_texture_env"], "same_fatal_in.0": {"prefix": "#19465 ("}, "evidence": {"has": "not on the description alone. Attached logs that end in the same fatal error: #19465 ("}}}, {"where": {"state": "open"}, "in_order": [{"number": 19465}, {"number": 19939}]}]}]},
+    {"id": "P2.28", "title": "frames unknown, not zero, when the frame counter only fires in a load burst (Armored Core 4: a 50-second log with one burst of 363, and a 17-minute log of normal play with nine scattered intervals over 30)", "steps": [
+      {"run": ["log", "index", "{ac4_0530}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"serial": "BLUS30027", "frames_per_interval": "unknown: sys_rsx_context_attribute, the frame counter, reached 30 calls per 10 s in only 1 of 5 intervals, in bursts (peak 363), so this game does not present frames through it or never rendered"}}]},
+      {"run": ["rate", "--full"], "expect": [
+        {"where": {"type": "rate", "fields.flag": "zero"}, "count": 0},
+        {"row": {"type": "rate", "fields.counter": "unverified", "summary": {"has": "frames unknown / "}}}]},
+      {"run": ["log", "index", "{ac4_1207}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"frames_per_interval": "unknown: sys_rsx_context_attribute, the frame counter, reached 30 calls per 10 s in only 9 of 104 intervals, in bursts (peak 594), so this game does not present frames through it or never rendered"}}]},
+      {"run": ["rate", "--full"], "expect": [
+        {"where": {"type": "rate", "fields.flag": "zero"}, "count": 0}]}]},
 
     {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
       {"run": ["index", "{eboot}"]},

@@ -27,6 +27,7 @@ TTY_EVENTS = 500  # cap per log; the rest are counted, not stored
 # sys_rsx_context_attribute counts frames only in games that flip through it: below this many per 10 s
 # in every interval, the count says nothing about frames.
 FRAME_TRUST = 30
+FRAME_STEADY = 3
 # A hang in the syscall stats: calls that ran at least STOP_RATE per second just before, then not once
 # through the end of the log (at least STOP_AFTER usage intervals).
 STOP_RATE, STOP_AFTER = 1.0, 2
@@ -692,15 +693,32 @@ class Detector:
         self.emit('tty', row, text, count=count, end=end)
 
     def frames_trusted(self):
-        """Frames come from sys_rsx_context_attribute. A game that never calls it FRAME_TRUST times in 10 s
-        does not flip through it, so its zero counts mean 'unknown', not 'no frames'."""
-        sql = "SELECT max(json_extract(fields,'$.per_10s')), count(*) FROM events WHERE type='rate' AND json_extract(fields,'$.baseline') IS NULL"
-        peak, intervals = self.db.execute(sql).fetchone()
-        if intervals < 6 or (peak or 0) >= FRAME_TRUST:
+        """Frames come from sys_rsx_context_attribute. The counter counts frames only in a game that flips through
+        it steadily: FRAME_TRUST or more calls per 10 s in at least FRAME_STEADY intervals (in a shorter log, every
+        interval but the last, which may be the freeze), and in at least half the intervals from the first such interval to the last. A game that
+        draws another way calls it only in load bursts, so its zero counts mean 'unknown', not 'no frames'.
+        Zeros after the last steady interval (a real freeze) do not count against the counter."""
+        sql = (
+            "SELECT json_extract(fields,'$.per_10s') FROM events WHERE type='rate' "
+            "AND json_extract(fields,'$.baseline') IS NULL ORDER BY gtime, line"
+        )
+        values = [v for (v,) in self.db.execute(sql) if v is not None]
+        if not values:
             return
+        hits = [i for i, v in enumerate(values) if v >= FRAME_TRUST]
+        if len(hits) >= min(FRAME_STEADY, max(1, len(values) - 1)) and 2 * len(hits) >= hits[-1] - hits[0] + 1:
+            return
+        peak = max(values)
+        if not hits:
+            why = f'never reached {FRAME_TRUST} calls per 10 s (peak {peak:g})'
+        else:
+            why = (
+                f'reached {FRAME_TRUST} calls per 10 s in only {len(hits)} of {len(values)} intervals, '
+                f'in bursts (peak {peak:g})'
+            )
         note = (
-            f'unknown: sys_rsx_context_attribute, the frame counter, never reached {FRAME_TRUST} calls per 10 s '
-            f'(peak {peak or 0:g}), so this game does not present frames through it or never rendered'
+            f'unknown: sys_rsx_context_attribute, the frame counter, {why}, '
+            'so this game does not present frames through it or never rendered'
         )
         self.facts['frames'] = note
         self.db.execute(

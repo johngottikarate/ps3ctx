@@ -103,18 +103,44 @@ class LogTests(unittest.TestCase):
     def test_omitted_frame_counter(self):
         log = self.path / 'rates.txt'
         lines = []
-        for time, count in [(10, 100), (20, None), (30, None), (40, 145), (50, 7)]:
-            lines.append(f'·! 0:00:{time:02d} {{PPU Syscall Usage Thread}} PPU: Usage')
+        for time, count in [(10, 100), (20, 200), (30, 300), (40, None), (50, None), (60, 445), (70, 7)]:
+            lines.append(f'·! 0:{time // 60:02d}:{time % 60:02d} {{PPU Syscall Usage Thread}} PPU: Usage')
             lines.append('  ⁂ toy_syscall [2]')
             if count is not None:
                 lines.append(f'  ⁂ sys_rsx_context_attribute [{count}]')
         log.write_text('\n'.join(lines), encoding='utf-8')
         query('log', 'index', str(log))
         fields = [r['fields'] for r in query('rate')['results']]
-        self.assertEqual([r.get('frames') for r in fields], [None, 0, 0, 45, 7])
-        self.assertEqual([r.get('per_10s') for r in fields], [None, 0, 0, 45, 7])
-        self.assertEqual([r['flag'] for r in fields[1:3]], ['zero', 'zero'])
-        self.assertEqual([r.get('reset') for r in fields], [None, False, False, False, True])
+        self.assertEqual([r.get('frames') for r in fields], [None, 100, 100, 0, 0, 145, 7])
+        self.assertEqual([r.get('per_10s') for r in fields], [None, 100, 100, 0, 0, 145, 7])
+        self.assertEqual([r['flag'] for r in fields[3:5]], ['zero', 'zero'])
+        self.assertEqual([r.get('reset') for r in fields], [None, False, False, False, False, False, True])
+
+    def test_frame_counter_in_load_bursts_is_unknown(self):
+        # A game that calls sys_rsx_context_attribute only while loading: one or a few bursts among zeros.
+        for name, counts, kept in [
+            ('short', [0, 0, 0, 363, 363], False),
+            ('bursts', [0] * 10 + [74, 548] + [548] * 20 + [864, 1244, 1457] + [1457] * 10, False),
+            ('steady-then-frozen', [100 * i for i in range(1, 12)] + [1100] * 30, True),
+        ]:
+            with self.subTest(name):
+                lines = []
+                for i, count in enumerate([0] + counts):
+                    time = 10 * (i + 1)
+                    lines.append(f'·! 0:{time // 60:02d}:{time % 60:02d} {{PPU Syscall Usage Thread}} PPU: Usage')
+                    lines.append(f'  ⁂ sys_rsx_context_attribute [{count}]')
+                log = self.path / f'{name}.txt'
+                log.write_text('\n'.join(lines), encoding='utf-8')
+                query('log', 'index', str(log))
+                header = query('log', 'summary')['header']['frames_per_interval']
+                zeros = [r for r in query('rate', '--full')['results'] if r['fields'].get('flag') == 'zero']
+                if kept:
+                    self.assertFalse(header.startswith('unknown'), header)
+                    self.assertEqual(len(zeros), 30)
+                else:
+                    self.assertTrue(header.startswith('unknown: sys_rsx_context_attribute'), header)
+                    self.assertIn('in bursts', header)
+                    self.assertEqual(zeros, [])
 
     def test_bursty_thread_silent_through_end(self):
         log = self.path / 'quiet.txt'
