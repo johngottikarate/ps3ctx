@@ -199,3 +199,11 @@
 **Jonny** — **Case 7 with known issues off (not blind)** · 2026-12-08 07:45 -06:00 US Central
 
 **Jonny** — Prototype's RSX fatal, run by mistake in run 20's session (so it saw case 6 and Jonny's note; not counted as blind). About 8.5/10, no raw-log reads: the fatal at 23:28.739 with `VKDraw.cpp:806` `bind_texture_env`, RPCS3 freezing emulation 12 ms later, the memory text read as a stale OS error with RAM at 51%, a renderer bug to report. Without the lookup it could not name issue #19465 or the regression, and it did not say the log cannot show which texture failed. Closed: when the fatal error has a place in RPCS3's own source and the log shows no other cause, the summary's `known_issues` line says that is an RPCS3 bug, not the game or the PC, and that known issues tell whether it is reported and from which build it broke. P2.34 checks it on Prototype and its absence on case 8; turning it off fails the check.
+
+**Jonny** — **Blind test, case 7, with known issues off** · 2026-12-08 07:55 -06:00 US Central
+
+**Jonny** — Prototype's RSX fatal in a clean session, network use only for the disc check. Score: 7.5/10 (9 with the lookup), no raw-log reads. It placed the fatal (`VKDraw.cpp:806`, `bind_texture_env`, emulation frozen 12 ms later), read the memory text as a stale OS error with RAM at half, called it an RPCS3 Vulkan bug, and gave the issue searches with the same-evidence rule. It lost a point for reading ten "CB chain has run out of free entries" warnings and RSX's silence from 23:15 as the GPU falling behind, when the game presented 364, 574, 416 and 293 frames per 10 s up to the fatal, and half a point on limits. It also saved its diagnosis to the blind folder's memory (archived and deleted; the blind folder now asks sessions not to save memory).
+
+**Jonny** — **Frames up to a fatal error** · 2026-12-08 08:00 -06:00 US Central
+
+**Jonny** — Closes run 22's gap. When the frame counter counts frames for the game, `fatal=` gives the frames per interval up to and through the first fatal error and says the game was rendering until it failed, not stalled, since RSX logs only shader compiles and warnings; a zero interval just before says the picture had stopped first. On Prototype: 364, 574, 416, 293, 214. P2.34 checks it, and its absence on case 8 (frame counter unknown); turning it off fails the check.

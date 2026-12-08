@@ -757,9 +757,9 @@ def issues_view(db, facts, args, mask):
         print(f'{len(issues) - limit} more with --full')
 
 
-def fatal_errors(db):
+def fatal_errors(db, facts=None):
     """The log's fatal errors, RPCS3 stopping emulation, and the thread states it wrote: the summary leads with them,
-    whatever the event list's budget reaches."""
+    whatever the event list's budget reaches. With facts, also whether the game was presenting frames up to it."""
     parts = [
         f'{clock(t)} {thread}: {text} [line {line}]'
         for t, thread, text, line in db.execute(
@@ -781,6 +781,34 @@ def fatal_errors(db):
         sql = "SELECT gtime,summary,line FROM events WHERE type='missing' AND gtime BETWEEN ? AND ? ORDER BY gtime"
         for t, text, line in db.execute(sql, (first[0] - MISSING_BEFORE, first[0])):
             parts.append(f'{first[0] - t:.1f} s before the first fatal error, {text} [line {line}]')
+        # Whether the picture was still moving: the frame counts of the intervals up to the one holding the fatal
+        # error (only when the counter counts frames for this game).
+        trusted = facts is not None and not str(facts.get('frames') or '').startswith('unknown')
+        rows = db.execute(
+            "SELECT gtime, json_extract(fields,'$.frames') FROM events WHERE type='rate' AND "
+            "json_extract(fields,'$.frames') IS NOT NULL AND gtime <= ? ORDER BY gtime DESC LIMIT 4",
+            (first[0],),
+        ).fetchall()[::-1]
+        after = db.execute(
+            "SELECT gtime, json_extract(fields,'$.frames') FROM events WHERE type='rate' AND "
+            "json_extract(fields,'$.frames') IS NOT NULL AND gtime > ? ORDER BY gtime LIMIT 1",
+            (first[0],),
+        ).fetchone()
+        counts = [r[1] for r in rows] + ([after[1]] if after else [])
+        if trusted and counts:
+            if all(counts):
+                parts.append(
+                    'frames presented per interval up to and through the first fatal error: '
+                    + ', '.join(str(c) for c in counts)
+                    + ', so the game was rendering until it failed, not stalled before it (RSX logs only shader '
+                    'compiles and warnings, so its own silence before it is not a stall)'
+                )
+            elif not counts[-1] or (len(counts) > 1 and not counts[-2]):
+                parts.append(
+                    'frames presented per interval up to the first fatal error: '
+                    + ', '.join(str(c) for c in counts)
+                    + ', so the picture had stopped before it'
+                )
     return '; '.join(parts) + (f'. {PLAYER_VIEW}' if parts else '')
 
 
@@ -946,7 +974,7 @@ def run(args):
         if getattr(args, 'action', None) == 'summary' and (hint := known_issues(facts)):
             from .issues import fatal_place
 
-            ending = fatal_errors(db)
+            ending = fatal_errors(db, facts)
             where, function = fatal_place(ending or '')
             if function and not (facts.get('missing_game_files') or facts.get('checks')):
                 hint += (
@@ -993,7 +1021,7 @@ def run(args):
             header['frames_per_interval'] = facts.get('frames') or ','.join(
                 frames if args.full or len(frames) <= 16 else frames[:8] + ['…'] + frames[-7:]
             )
-            if ending := fatal_errors(db):
+            if ending := fatal_errors(db, facts):
                 header['fatal'] = mask.text(ending)
         if args.json:
             print('{"header":' + json.dumps(header) + ',"results":[', end='')

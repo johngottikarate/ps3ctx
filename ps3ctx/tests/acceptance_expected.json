@@ -354,7 +354,7 @@
       {"run": ["log", "summary"], "expect": [
         {"header": {"fatal": {"has": "23:28.739 RSX: Thread terminated due to fatal error: Verification failed (object: 0x0) (in file Emu\\RSX\\VK\\VKDraw.cpp:806[:3], in function 'bool VKGSRender::bind_texture_env(void)') (error=Not enough memory resources"}}},
         {"header": {"fatal": {"has": "not proof of the cause) [line 100361]; RPCS3 stopped emulation itself at 23:28.751 [line 100363]; RPCS3 wrote the state of main_thread, RSX at the fatal error"}}},
-        {"header": {"fatal": {"has": "at the fatal error (timeline types [\"context\"]). To a player, RPCS3 stopping on a fatal error looks like the picture freezing or going black"}}},
+        {"header": {"fatal": {"has": "at the fatal error (timeline types [\"context\"]); frames presented per interval"}}}, {"header": {"fatal": {"has": "its own silence before it is not a stall). To a player, RPCS3 stopping on a fatal error looks like the picture freezing or going black"}}},
         {"header": {"gpu": "NVIDIA GeForce RTX 5070", "gpu_driver": "621.47.0.0", "VRAM allocation limit (MB)": "65536"}}]},
       {"run": ["search", "bind_texture_env"], "expect": [
         {"header": {"lines": 1, "distinct": 1}},
@@ -391,7 +391,7 @@
         {"header": {"disc_files": 9900, "failed_lookups": 6059, "missing_from_dump": 0, "verdict": {"has": "also absent from the disc"}}}]},
       {"mcp": "disc_files", "offline": true, "expect_error": true, "text": ["skipped: needs --online", "against the disc's own file list"]},
       {"mcp": "known_issues", "online": "disc", "expect_error": true, "text": ["skipped: needs --online", "PS3CTX_ONLINE=issues turns on only this"]}]},
-    {"id": "P2.34", "title": "run 20's gaps (Tales of Xillia with known issues off): the busy-wait marked as keeping its pace while the loader's calls stop, the summary saying the log shows no cause of its own, which is when known issues help (and not on case 8, which has one), and a fatal error in RPCS3's own code named as an RPCS3 bug (Prototype)", "steps": [
+    {"id": "P2.34", "title": "run 20's gaps (Tales of Xillia with known issues off): the busy-wait marked as keeping its pace while the loader's calls stop, the summary saying the log shows no cause of its own, which is when known issues help (and not on case 8, which has one), a fatal error in RPCS3's own code named as an RPCS3 bug, and the frames up to it showing it was rendering (Prototype; not on case 8, whose frame counter is unknown)", "steps": [
       {"run": ["log", "index", "{xillia_1817}"]},
       {"run": ["calls", "--at", "1:00"], "expect": [
         {"row": {"syscall": "sys_ppu_thread_yield", "status": "same pace"}},
@@ -402,10 +402,10 @@
       {"run": ["log", "index", "{ac4_0530}"]},
       {"run": ["log", "summary"], "expect": [
         {"header": {"known_issues": {"lacks": "This log shows no cause of its own"}}},
-        {"header": {"known_issues": {"lacks": "RPCS3's own code"}}}]},
+        {"header": {"known_issues": {"lacks": "RPCS3's own code"}, "fatal": {"lacks": "frames presented"}}}]},
       {"run": ["log", "index", "{proto_0408}"]},
       {"run": ["log", "summary"], "expect": [
-        {"header": {"known_issues": {"has": "The fatal error is in RPCS3's own code (VKDraw.cpp:806, VKGSRender::bind_texture_env) and the log shows no other cause"}}}]}]},
+        {"header": {"known_issues": {"has": "The fatal error is in RPCS3's own code (VKDraw.cpp:806, VKGSRender::bind_texture_env) and the log shows no other cause"}, "fatal": {"has": "frames presented per interval up to and through the first fatal error: 364, 574, 416, 293, 214, so the game was rendering until it failed, not stalled before it"}}}]}]},
     {"id": "P2.28", "title": "frames unknown, not zero, when the frame counter only fires in a load burst (Armored Core 4: a 50-second log with one burst of 363, and a 17-minute log of normal play with nine scattered intervals over 30)", "steps": [
       {"run": ["log", "index", "{ac4_0530}"]},
       {"run": ["log", "summary"], "expect": [
