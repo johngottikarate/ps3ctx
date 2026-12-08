@@ -15,7 +15,7 @@ import sys
 
 from . import snap, snap_cdb, snap_gdb
 from .index import cache_dir
-from .log_cli import Mask, clock, image_for
+from .log_cli import SOURCE_NOTE, Mask, clock, image_for
 from .logs import log_index, open_log
 
 COMMANDS = ('stuck', 'snap')
@@ -176,7 +176,7 @@ def render(snapshot, threads, args, frames=False, hidden=None):
     for sig in snapshot['matches']:
         rows += [
             f"MATCH {sig['id']} — {sig['meaning']}",
-            f"  workaround {sig['workaround']} | fix {sig['fix']} | see {sig['see']}",
+            f"  workaround {sig['workaround']} | fix {sig['fix']} | source {sig['see']} ({SOURCE_NOTE})",
         ]
     if snapshot.get('pdb_dir'):
         rows.append('PDB ' + snapshot['pdb_dir'])

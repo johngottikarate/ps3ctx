@@ -768,7 +768,11 @@ def issues_view(db, facts, args, mask):
         print(f'{len(issues) - limit} more with --full')
 
 
-def disc_check():
+# Where a label's explanation came from: notes of the project that found it, not files a case or ps3ctx has.
+SOURCE_NOTE = "the Blitz revival project's own notes; not shipped with ps3ctx or in this case"
+
+
+def disc_check_note():
     """For a game file the dump lacks: the check that tells a bad dump from a file the disc never had, and whether it
     can run here (it reads the disc's IRD file online)."""
     from . import online
@@ -808,7 +812,7 @@ def fatal_errors(db, facts=None):
         for t, text, line in missing:
             parts.append(f'{first[0] - t:.1f} s before the first fatal error, {text} [line {line}]')
         if missing:
-            parts.append(disc_check())
+            parts.append(disc_check_note())
         # Whether the picture was still moving: the frame counts of the intervals up to the one holding the fatal
         # error (only when the counter counts frames for this game).
         trusted = facts is not None and not str(facts.get('frames') or '').startswith('unknown')
@@ -1098,7 +1102,7 @@ def run(args):
                 ):  # written by ps3ctx, or a fatal error: must arrive whole
                     row['summary'] = clip(row['summary'], 180)
                 if row['type'] == 'missing':
-                    check = disc_check()
+                    check = disc_check_note()
                     row['summary'] += '. ' + check[0].upper() + check[1:]
                 if (
                     row['type'] == 'raw'
@@ -1125,7 +1129,9 @@ def run(args):
                     if row['type'] == 'spu-stop' and fields.get('count', 1) > 1:
                         detail += ' \u00d7' + str(fields['count']) + ' to ' + clock(fields['end'])
                     if row['type'] == 'match':
-                        detail += ''.join(f' | {k} {fields[k]}' for k in ('workaround', 'fix', 'see') if fields.get(k))
+                        detail += ''.join(f' | {k} {fields[k]}' for k in ('workaround', 'fix') if fields.get(k))
+                        if fields.get('see'):
+                            detail += f" | source {fields['see']} ({SOURCE_NOTE})"
                     if row.get('lr'):
                         detail += ' LR ' + row['lr']
                     if row.get('function'):

@@ -550,6 +550,7 @@
        "text": ["current log: freeze-20261206-0646-racefix.log"]},
       {"mcp": "log_summary", "text": ["MATCH blitz-gpu-drain-no-device-lost", "| workaround Shader Mode \"Async Recompiler (multi-threaded)\"",
                                       "keep it on; without it #1 comes back", "a symptom of a wait elsewhere"]},
+      {"mcp": "timeline", "args": {"types": ["match"]}, "text": ["| source handoffs/freeze-handoff-2026-12-06.md (#2) (the Blitz revival project's own notes; not shipped with ps3ctx or in this case)"]},
       {"mcp": "perf", "text": ["ram-high", "RAM 30907 MB of 32532 MB (95%) in use"]},
       {"mcp": "files", "args": {"from": "19:30", "to": "20:15"}, "text": ["movie cri_dlg  /dev_bdvd/PS3_GAME/USRDIR/movies/P_TRA_W.sfd (158.9 MB)", "95 file reads in 10 s",
                                                                    "cellSaveDataAutoSave2 BLUS30203"]}]},

@@ -4,7 +4,11 @@
 
 Case 8's rerun scored 9.5; its half point is closed below. Next: `missing` covers only split-file parts, so look for other strong signs of a damaged game copy without flagging probes. Then: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds.
 
-### Closed in this round (from case 8 with known issues off, run 25, 9.5/10, no raw-log reads)
+### Closed in this round (from case 3 with known issues off, run 26, 10/10, no raw-log reads)
+
+- **A source nobody has.** The Blitz label cited `handoffs/freeze-handoff-2026-12-06.md`, which the session looked for and could not read: it is a note of the Blitz revival project, not part of ps3ctx or the case. Labels now print it as a source and say so.
+
+### Closed before it (from case 8 with known issues off, run 25, 9.5/10, no raw-log reads)
 
 - **One switch read as all.** The session never called `disc_files` and said the disc check needed network use "which is off": the only network message it saw was `known_issues` refusing, and nothing named the disc check where the missing file was shown. A refused feature now names the ones that are on, and the missing part names `disc_files` and whether it is on here.
 

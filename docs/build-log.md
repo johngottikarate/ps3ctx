@@ -232,3 +232,11 @@
 **Jonny** — **A switch that is off names the ones that are on** · 2026-12-08 08:36 -06:00 US Central
 
 **Jonny** — Closes run 25's gap. A command refused because its network feature is off now names the features that are on ("Network use is on here for the disc check (disc, MCP disc_files)."), and a `missing` event and the missing part in `fatal=` name `disc_files` as the check that tells a file the dump lost from one the disc never had, and say whether it is on here. P5.14 checks all three in the blind setup and with everything off; turning any off fails it.
+
+**Jonny** — **Blind test, case 3, with known issues off** · 2026-12-08 08:51 -06:00 US Central
+
+**Jonny** — The Blitz long-session hang from its log alone (the EBOOT left out so no session can print its GameSpy key), disc check on, lookup off. Score: 10/10, no raw-log reads. It found the frames draining at 20:40–20:50, RAM at 95% at 20:44.3 as the leading clue, the raw SPU restarts at 0x75c4 as a side effect, suggested the multi-threaded shader setting, and said the GPU timeout and whose RAM it was are not proven.
+
+**Jonny** — **A label's source says whose notes it is** · 2026-12-08 08:51 -06:00 US Central
+
+**Jonny** — From run 26, which looked for `handoffs/freeze-handoff-2026-12-06.md` and could not read it. A label's `see` now prints as "source … (the Blitz revival project's own notes; not shipped with ps3ctx or in this case)", in `timeline` and in `stuck`. P5.4 checks it; printing the bare path fails it. Also renames the summary's disc-check helper so it no longer shares a name with `ird.disc_check`.
