@@ -15,7 +15,8 @@ is given, so earlier results never leak into a check.
 A step either runs a CLI command ("run", checked with "expect") or calls an MCP tool
 ("mcp" with "args", or "case" for case_open; checked with "text", strings the answer
 must contain). Network use is on for every step (as PS3CTX_ONLINE=1), except a step marked
-"offline": true, which runs with no switch set (the default).
+"offline": true, which runs with no switch set (the default), or one with "online": "disc",
+which turns on only that feature.
 """
 
 import argparse
@@ -82,11 +83,13 @@ def lookup(obj, path):
 
 
 def equal(actual, want):
-    """want is a literal, or {"~": number, "tol": t}, {"has": text} or {"prefix": text}."""
+    """want is a literal, or {"~": number, "tol": t}, {"has": text}, {"lacks": text} or {"prefix": text}."""
     if isinstance(want, dict) and '~' in want:
         return isinstance(actual, (int, float)) and abs(actual - want['~']) <= want.get('tol', 0.001)
     if isinstance(want, dict) and 'has' in want:
         return isinstance(actual, str) and want['has'] in actual
+    if isinstance(want, dict) and 'lacks' in want:
+        return isinstance(actual, str) and want['lacks'] not in actual
     if isinstance(want, dict) and 'prefix' in want:
         return isinstance(actual, str) and actual.startswith(want['prefix'])
     return actual == want
@@ -219,8 +222,8 @@ def main(argv=None):
             for step in check['steps']:
                 if step.get('offline'):  # the default: no switch set (no config file in a fresh install)
                     os.environ.pop('PS3CTX_ONLINE', None)
-                else:
-                    os.environ['PS3CTX_ONLINE'] = '1'
+                else:  # "online": "disc" turns on only that feature
+                    os.environ['PS3CTX_ONLINE'] = step.get('online', '1')
                 if 'mcp' in step:
                     label = 'mcp ' + step['mcp']
                     try:

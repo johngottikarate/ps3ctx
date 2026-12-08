@@ -52,6 +52,7 @@ Out of the box ps3ctx makes no network calls. A command that needs the network s
 - `--online` on one command, for that run only: `ps3ctx issues --online`.
 - `ps3ctx online on`, kept in `%APPDATA%\ps3ctx\config.json` (`ps3ctx online off` turns it off; `ps3ctx online` shows the state and lists every server below).
 - The environment variable `PS3CTX_ONLINE=1`, the easy switch for an MCP server's launch settings (`"env": {"PS3CTX_ONLINE": "1"}`). `PS3CTX_ONLINE=0` turns it off and wins over the config file.
+- One feature at a time: the variable and `ps3ctx online` also take `disc` (the IRD check) or `issues` (the known-issue lookup), or both as `disc,issues`. `PS3CTX_ONLINE=disc` keeps the known-issue lookup off and the disc check on.
 
 Every server ps3ctx can contact when it is on:
 
@@ -87,7 +88,7 @@ Add `PS3CTX_ONLINE = "1"` to that `env` to turn the known-issues lookup on.
 ## How it was tested
 
 - **67 synthetic tests**: `python -m unittest discover -s ps3ctx/tests`.
-- **61 real-file acceptance checks** on Blitz, Split/Second, Saints Row 2, Tales of Xillia, Prototype, Need for Speed: ProStreet and Armored Core 4 logs, an EBOOT, cdb dumps and captures: `python -m ps3ctx.tests.acceptance_local`. Only names, SHA-1s, counts and times are committed; the files stay on the machine that made them, so the checks skip what you do not have. Each new feature is checked by turning it off and watching its check fail.
+- **62 real-file acceptance checks** on Blitz, Split/Second, Saints Row 2, Tales of Xillia, Prototype, Need for Speed: ProStreet and Armored Core 4 logs, an EBOOT, cdb dumps and captures: `python -m ps3ctx.tests.acceptance_local`. Only names, SHA-1s, counts and times are committed; the files stay on the machine that made them, so the checks skip what you do not have. Each new feature is checked by turning it off and watching its check fail.
 - **Blind tests**: a fresh AI session gets only a case folder and the MCP server, and its diagnosis is graded against a key sealed before the run. Every raw-log read it needed became a feature. Seven cases, nineteen runs, 6.5 to 10 out of 10. The latest, the third Prototype run, scored 9 with no raw-log reads: it matched the RPCS3 issue by the same fatal error in its attached logs. See [blind testing](docs/blind-testing.md).
 
 ## Docs

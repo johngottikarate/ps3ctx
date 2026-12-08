@@ -5,6 +5,9 @@ Off by default, ps3ctx makes no network calls at all. Three switches turn it on:
 - `ps3ctx online on`, kept in a config file (`ps3ctx online off` turns it off again);
 - the environment variable PS3CTX_ONLINE=1 (0 turns it off and wins over the config file), the easy switch for an MCP
   server's launch settings.
+The config file and the variable also take a list of features instead of on: `disc` (the IRD check, evidence from
+the disc itself) and `issues` (the known-issue lookup). PS3CTX_ONLINE=disc keeps the known-issue lookup off and the
+disc check on.
 
 Every place that contacts a server calls require() first, and ENDPOINTS lists every server it can contact.
 """
@@ -34,6 +37,7 @@ ENDPOINTS = [
         '`disc` (MCP disc_files): reads the public IRD database\'s list of discs (which serials have IRD files).',
     ),
 ]
+FEATURES = ('issues', 'disc')
 forced = False  # set by --online for this run
 
 
@@ -49,16 +53,24 @@ def config():
         return {}
 
 
-def enabled():
-    """Whether network use is on: --online, then PS3CTX_ONLINE, then the config file; off when none says on."""
+def features(value):
+    """The features a switch value turns on: all for on, none for off, else the ones it lists (comma-separated)."""
+    if value is True or (isinstance(value, str) and value.strip().lower() in ON):
+        return set(FEATURES)
+    if not value or value is False or (isinstance(value, str) and value.strip().lower() in OFF):
+        return set()
+    items = value if isinstance(value, list) else value.split(',')
+    return {f.strip().lower() for f in items} & set(FEATURES)
+
+
+def enabled(feature=None):
+    """Whether network use is on (for a feature, or for any): --online, then PS3CTX_ONLINE, then the config file;
+    off when none says on."""
     if forced:
         return True
-    value = os.environ.get(ENV, '').strip().lower()
-    if value in ON:
-        return True
-    if value in OFF:
-        return False
-    return config().get('online') is True
+    value = os.environ.get(ENV, '').strip()
+    on = features(value) if value else features(config().get('online'))
+    return bool(on) if feature is None else feature in on
 
 
 HOW = (
@@ -67,31 +79,32 @@ HOW = (
 )
 
 
-def require(what):
-    """Stop before a network call when network use is off."""
-    if not enabled():
-        raise ValueError(f'skipped: needs --online. {what} {HOW}')
+def require(what, feature):
+    """Stop before a network call when network use is off for this feature."""
+    if not enabled(feature):
+        raise ValueError(f'skipped: needs --online. {what} {HOW} (PS3CTX_ONLINE={feature} turns on only this.)')
 
 
 def main(argv):
     """`ps3ctx online [on|off]`: show or set the kept switch, and list every server ps3ctx can contact."""
-    if argv and argv[0] in ('on', 'off'):
+    if argv and (argv[0] in ('on', 'off') or features(argv[0])):
         path = config_path()
         settings = config()
-        settings['online'] = argv[0] == 'on'
+        settings['online'] = argv[0] == 'on' if argv[0] in ('on', 'off') else sorted(features(argv[0]))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(settings, indent=1), encoding='utf-8')
     elif argv:
-        raise SystemExit('usage: ps3ctx online [on|off]')
-    value = os.environ.get(ENV, '').strip().lower()
+        raise SystemExit('usage: ps3ctx online [on|off|disc|issues|disc,issues]')
     source = (
         f'{ENV}={os.environ[ENV]}'
-        if value in ON + OFF
+        if os.environ.get(ENV, '').strip()
         else f'the config file {config_path()}'
         if 'online' in config()
         else 'the default'
     )
-    print(f'network use: {"on" if enabled() else "off"} (from {source})')
+    on = [f for f in FEATURES if enabled(f)]
+    state = 'off' if not on else 'on' if len(on) == len(FEATURES) else 'on for ' + ', '.join(on)
+    print(f'network use: {state} (from {source})')
     print('servers ps3ctx can contact when it is on:')
     for host, use in ENDPOINTS:
         print(f'  {host}: {use}')

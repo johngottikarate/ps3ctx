@@ -34,7 +34,7 @@ DISC_MISS = re.compile(
 
 
 def fetch(url, timeout=60):
-    online.require('Reading the disc\'s file list from the IRD database needs the network.')
+    online.require('Reading the disc\'s file list from the IRD database needs the network.', 'disc')
     request = urllib.request.Request(url, headers={'User-Agent': 'ps3ctx'})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:

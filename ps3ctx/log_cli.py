@@ -403,6 +403,8 @@ def calls_view(db, args, mask, base):
                 status = 'stopped'
             elif now and before == 0 and pick >= 2 and name not in blocks[pick - 1][3]:
                 status = 'started'
+            elif now and before and now >= 1 and 0.8 <= now / before <= 1.25:
+                status = 'same pace'
             row = dict(syscall=name, rate=now, before=before, status=status)
             if now is None:
                 row['so_far'] = blocks[pick][2][name]
@@ -464,6 +466,13 @@ def calls_view(db, args, mask, base):
     else:
         print(title + '. A call first listed in an interval has no rate there (the list gives its whole total so far).')
         print(first_list)
+    if args.at is not None and any(r['status'] == 'stopped' for r in rows) and any(
+        r['status'] == 'same pace' for r in rows
+    ):
+        print(
+            'Calls marked "same pace" ran at the same rate in both intervals (a busy-wait, the frame loop): they kept '
+            'going, so they are not what stopped; the "stopped" calls are.'
+        )
     limit = None if args.full else 36
     for r in rows[:limit]:
         if args.at is not None and r['status'] == 'first list':
@@ -552,7 +561,8 @@ def disc_view(db, facts, args):
     misses = disc_misses(db)
     online.require(
         f'Checking the {len(misses)} disc path(s) the game could not find against the disc\'s own file list (its IRD '
-        'file) needs the network.'
+        'file) needs the network.',
+        'disc',
     )
     found = disc_check(db, serial)
     readable = [i for i in found['irds'] if 'error' not in i]
@@ -611,7 +621,7 @@ def issues_view(db, facts, args, mask):
         raise ValueError('The log names no game (no title or serial), so there is nothing to search for')
     from . import online
 
-    online.require("Reading RPCS3's issues on GitHub needs the network. Meanwhile: " + known_issues(facts))
+    online.require("Reading RPCS3's issues on GitHub needs the network. Meanwhile: " + known_issues(facts), 'issues')
     issues, queries, fetched = fetch(title, serial)
     from .issues import build_age
 
@@ -807,7 +817,9 @@ def known_issues(facts):
         f'Whether this is a known RPCS3 bug for {name}: '
         + ', '.join(links)
         + f'. {MATCH_RULE} If one does, say so, add this log there and retest on the newest RPCS3 build. '
-        + '`issues` (MCP known_issues) reads the issues that name the game.'
+        + 'Find the cause in this log first (fatal=, missing files, checks=, the threads that stopped); known issues '
+        + 'confirm it, or help when the log shows none. `issues` (MCP known_issues, online only) reads the issues '
+        + 'that name the game.'
     )
 
 
@@ -932,6 +944,23 @@ def run(args):
             header.update(facts)
         header['anchor_origin'] = base.isoformat() if base else None
         if getattr(args, 'action', None) == 'summary' and (hint := known_issues(facts)):
+            from .issues import fatal_place
+
+            ending = fatal_errors(db)
+            where, function = fatal_place(ending or '')
+            if function and not (facts.get('missing_game_files') or facts.get('checks')):
+                hint += (
+                    f" The fatal error is in RPCS3's own code ({where}, {function}) and the log shows no other cause "
+                    '(no missing game files, none of the checks): that is an RPCS3 bug, not the game or the PC, and '
+                    'known issues tell whether it is already reported and from which build it broke.'
+                )
+            if not (ending or facts.get('missing_game_files') or facts.get('checks')):
+                hint += (
+                    ' This log shows no cause of its own: no fatal error, no missing game files and none of the '
+                    'checks (damaged dump, license, firmware, caches, saves, hooked tools). If the game froze, an '
+                    'RPCS3 emulation bug in this game is the likely cause, and this is when known issues help: '
+                    'name what stopped, then check them.'
+                )
             header['known_issues'] = hint
         image = image_for(stack, facts, args.eboot)
         mask = Mask(cache_dir(), args.show_ips)

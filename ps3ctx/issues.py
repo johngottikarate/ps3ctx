@@ -62,7 +62,7 @@ def get(path, params):
         stored = json.loads(cached.read_text(encoding='utf-8'))
         if 'data' in stored:  # files from before comments were read hold only the parsed search
             return stored['data'], stored['fetched']
-    online.require("Reading RPCS3's issues on GitHub needs the network.")
+    online.require("Reading RPCS3's issues on GitHub needs the network.", 'issues')
     request = urllib.request.Request(url, headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'ps3ctx'})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
@@ -151,7 +151,7 @@ def attached_logs(url):
     if cached.exists():
         return json.loads(cached.read_text(encoding='utf-8'))
     name = urllib.parse.unquote(url.rsplit('/', 1)[-1])
-    online.require('Reading a log attached to an RPCS3 issue needs the network.')
+    online.require('Reading a log attached to an RPCS3 issue needs the network.', 'issues')
     try:
         request = urllib.request.Request(url, headers={'User-Agent': 'ps3ctx'})
         with urllib.request.urlopen(request, timeout=60) as response:

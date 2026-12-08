@@ -40,17 +40,19 @@ file the game could not find just before (timeline types ["missing"]: an incompl
 line names causes outside RPCS3's code that the log shows (a damaged dump, a missing license or firmware, a \
 corrupted cache or save, a screen recorder's hook in the crash, RPCS3 in a problem folder; timeline types ["note"]), \
 and install= says whether RPCS3's folder is a problem.
-- "Is it a known bug?": known_issues reads the RPCS3 issues on GitHub that name the game, with their state, \
-opening text and newest comments, and the fatal errors in logs attached to the first open ones, marked when they fail \
-in the same function as this run; a match rests on evidence like that, not on the description alone. \
-log_summary's known_issues line also names the issue search, compatibility \
-entry and wiki page. An issue matches only when the log shares its evidence, not a similar description; a run \
-can fail for its own reasons (missing game files, settings), and "no issue matches" is a valid answer.
 - "Is the dump complete?": disc_files checks every disc path the game could not find against the disc's own \
 file list (its IRD file): a file the disc has but the dump lacks is an incomplete dump; one the disc lacks too is \
 the game probing for an optional file. It needs network use on.
 - "What is this address?": at or fn (functions, imports and strings are named where the image knows them).
 - Network: net_summary, net_changes, and timeline (it joins the capture to the log on one clock).
+- "Is it a known bug?" comes last. Find the cause from the log's own evidence first (fatal=, the missing files, \
+checks=, the threads that stopped and what they last waited on) and say what it is. Use known_issues only to \
+confirm that cause, or when the log does not show one. It reads the RPCS3 issues on GitHub that name the game, with \
+their state, opening text and newest comments, and the fatal errors in logs attached to the first open ones, marked \
+when they fail in the same function as this run. It needs network use on; when it is off, it says so, and \
+log_summary's known_issues line names the issue search, compatibility entry and wiki page to check by hand. An issue \
+matches only when the log shares its evidence, not a similar description; a run can fail for its own reasons \
+(missing game files, settings), and "no issue matches" is a valid answer.
 Times are game time from the log (seconds, M:SS or H:MM:SS); addresses are hexadecimal. Answers cite \
 their source ([elf], [heuristic], [nid]); each log event ends with its line in the log as grep -n \
 counts it ([line 123], or [lines 120–180] for a collapsed run), so a report can quote it without reading \
@@ -272,7 +274,8 @@ TOOLS = [
     Tool(
         'known_issues',
         'Known RPCS3 issues',
-        'The RPCS3 issues on GitHub whose title names this log\'s game, or that mention its serial: open first, '
+        'Use it last: after finding the cause from the log\'s own evidence, to confirm it, or when the log does '
+        'not show one. The RPCS3 issues on GitHub whose title names this log\'s game, or that mention its serial: open first, '
         'the ones naming the serial before title matches (a title word can match other games), with when each was '
         'opened and updated, its labels, its opening text, the newest comments of the first open ones, and its '
         'link. For the first three open issues it reads up to three RPCS3 logs attached to each, newest first, keeping '

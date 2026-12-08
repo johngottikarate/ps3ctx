@@ -618,7 +618,7 @@ class LogTests(unittest.TestCase):
         self.assertEqual(at['_sys_lwcond_signal']['status'], 'stopped')
         self.assertEqual(
             (at['sys_mutex_lock']['rate'], at['sys_mutex_lock']['before'], at['sys_mutex_lock']['status']),
-            (500, 500, ''),
+            (500, 500, 'same pace'),
         )
         window = {r['syscall']: r for r in query('calls', '--from', '0:20', '--to', '1:00')['results']}
         self.assertEqual((window['sys_gpio_set']['rate'], window['sys_gpio_set']['intervals']), (30, 4))

@@ -305,7 +305,7 @@
         {"row": {"thread": "multi_voice thread", "silent_to_end": null}}]},
       {"run": ["calls", "--at", "6:21"], "expect": [
         {"where": {"status": "stopped"}, "values": "syscall", "equal": ["_sys_lwcond_signal", "sys_gpio_set", "sys_memory_get_user_memory_size"]},
-        {"row": {"syscall": "sys_mutex_lock", "rate": {"~": 511, "tol": 1}, "before": {"~": 511, "tol": 1}, "status": ""}},
+        {"row": {"syscall": "sys_mutex_lock", "rate": {"~": 511, "tol": 1}, "before": {"~": 511, "tol": 1}, "status": "same pace"}},
         {"row": {"syscall": "sys_event_queue_receive", "rate": {"~": 97, "tol": 1}, "before": {"~": 936, "tol": 1}}}]},
       {"run": ["timeline", "--thread", "multi_voice", "--type", "raw", "--from", "6:00", "--to", "6:00.1"], "expect": [
         {"row": {"type": "raw", "line": 142143, "summary": {"has": "Detected headset device"}}}]}]},
@@ -383,13 +383,29 @@
       {"run": ["timeline", "--type", "note"], "expect": [{"count": 0}]}]},
     {"id": "P2.33", "title": "the disc's own file list from its IRD: case 8's missing m710_world.001 is on the disc, so the dump is incomplete; the clean Armored Core 4 log's 6,059 failed look-ups are all files the disc lacks (needs the network)", "steps": [
       {"run": ["log", "index", "{ac4_0530}"]},
-      {"run": ["disc"], "expect": [
+      {"run": ["disc"], "online": "disc", "expect": [
         {"header": {"serial": "BLUS30027", "disc_files": 9900, "failed_lookups": 101, "missing_from_dump": 1, "not_on_disc": 100, "verdict": {"has": "The dump is incomplete or damaged"}}},
         {"row": {"path": "/dev_bdvd/PS3_GAME/USRDIR/bind/world/m710_world.001", "kind": "file", "line": 35039}}]},
       {"run": ["log", "index", "{ac4_1207}"]},
       {"run": ["disc"], "expect": [
         {"header": {"disc_files": 9900, "failed_lookups": 6059, "missing_from_dump": 0, "verdict": {"has": "also absent from the disc"}}}]},
-      {"mcp": "disc_files", "offline": true, "expect_error": true, "text": ["skipped: needs --online", "against the disc's own file list"]}]},
+      {"mcp": "disc_files", "offline": true, "expect_error": true, "text": ["skipped: needs --online", "against the disc's own file list"]},
+      {"mcp": "known_issues", "online": "disc", "expect_error": true, "text": ["skipped: needs --online", "PS3CTX_ONLINE=issues turns on only this"]}]},
+    {"id": "P2.34", "title": "run 20's gaps (Tales of Xillia with known issues off): the busy-wait marked as keeping its pace while the loader's calls stop, the summary saying the log shows no cause of its own, which is when known issues help (and not on case 8, which has one), and a fatal error in RPCS3's own code named as an RPCS3 bug (Prototype)", "steps": [
+      {"run": ["log", "index", "{xillia_1817}"]},
+      {"run": ["calls", "--at", "1:00"], "expect": [
+        {"row": {"syscall": "sys_ppu_thread_yield", "status": "same pace"}},
+        {"row": {"syscall": "sys_rsx_context_attribute", "status": "same pace"}},
+        {"row": {"syscall": "sys_fs_read", "status": "stopped"}}]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"known_issues": {"has": "This log shows no cause of its own: no fatal error, no missing game files and none of the checks"}}}]},
+      {"run": ["log", "index", "{ac4_0530}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"known_issues": {"lacks": "This log shows no cause of its own"}}},
+        {"header": {"known_issues": {"lacks": "RPCS3's own code"}}}]},
+      {"run": ["log", "index", "{proto_0408}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"known_issues": {"has": "The fatal error is in RPCS3's own code (VKDraw.cpp:806, VKGSRender::bind_texture_env) and the log shows no other cause"}}}]}]},
     {"id": "P2.28", "title": "frames unknown, not zero, when the frame counter only fires in a load burst (Armored Core 4: a 50-second log with one burst of 363, and a 17-minute log of normal play with nine scattered intervals over 30)", "steps": [
       {"run": ["log", "index", "{ac4_0530}"]},
       {"run": ["log", "summary"], "expect": [
@@ -408,7 +424,8 @@
         {"header": {"fatal": {"has": "1.0 s before the first fatal error, game file not found: /dev_bdvd/PS3_GAME/USRDIR/bind/world/m710_world.001, the part after m710_world.000, which TutorialScene read 0.003 s before [line 35015]. The game read 2 later part(s) of other split files in this run (app.001, app.002), so it reads split files normally; this part alone is gone. A split file missing its next part most likely means the game copy is incomplete or damaged"},
                     "missing_game_files": {"prefix": "1 split game file part(s) not found after the part before was read: /dev_bdvd/PS3_GAME/USRDIR/bind/world/m710_world.001"},
                     "known_issues": {"prefix": "Whether this is a known RPCS3 bug for Armored Core 4 (BLUS30027): "}}},
-        {"header": {"known_issues": {"has": "a similar description or the same game is not enough"}}}]},
+        {"header": {"known_issues": {"has": "a similar description or the same game is not enough"}}},
+        {"header": {"known_issues": {"has": "Find the cause in this log first (fatal=, missing files, checks=, the threads that stopped); known issues confirm it"}}}]},
       {"run": ["files", "--full"], "expect": [
         {"where": {"type": "missing"}, "count": 1},
         {"row": {"type": "missing", "line": 35039, "thread": "TutorialScene", "fields.previous_line": 35015,
@@ -568,7 +585,7 @@
     {"id": "P5.11", "title": "MCP: known_issues names the Tales of Xillia issue that matches the endless load (needs the network)", "steps": [
       {"mcp": "case_open", "case": {"logs": ["{xillia_1817}"]}, "max_seconds": 60, "text": ["current log: talesofxillia-hang-20261207-1817.log"]},
       {"mcp": "known_issues", "text": ["RPCS3 issues for Tales of Xillia (BLUS31006)", "#12465 open", "crash during first screen when input is detected", "https://github.com/RPCS3/rpcs3/issues/12465"]},
-      {"mcp": "log_summary", "text": ["(MCP known_issues) reads the issues that name the game"]}]},
+      {"mcp": "log_summary", "text": ["(MCP known_issues, online only) reads the issues that name the game"]}]},
     {"id": "P5.12", "title": "MCP: the Prototype RSX fatal error's place, RPCS3's stop and the GPU driver, from the tools alone", "steps": [
       {"mcp": "case_open", "case": {"logs": ["{proto_0408}"]}, "max_seconds": 120, "text": ["current log: prototype-hang-20261208-0408.log"]},
       {"mcp": "log_summary", "text": ["fatal=23:28.739 RSX: Thread terminated due to fatal error: Verification failed (object: 0x0) (in file Emu\\RSX\\VK\\VKDraw.cpp:806[:3]", "RPCS3 wrote the state of main_thread, RSX at the fatal error",

@@ -351,6 +351,16 @@ class IssueTests(unittest.TestCase):
                 online.main(['off'])
             os.environ['PS3CTX_ONLINE'] = ''
             self.assertFalse(online.enabled())
+            os.environ['PS3CTX_ONLINE'] = 'disc'  # one feature: the disc check on, the known-issue lookup off
+            self.assertEqual((online.enabled('disc'), online.enabled('issues')), (True, False))
+            self.assertIn('PS3CTX_ONLINE=issues turns on only this', refused())
+            self.assertEqual(calls, [])
+            with redirect_stdout(io.StringIO()):
+                online.main(['disc'])
+            os.environ['PS3CTX_ONLINE'] = ''
+            self.assertEqual((online.enabled('disc'), online.enabled('issues')), (True, False))
+            with redirect_stdout(io.StringIO()):
+                online.main(['off'])
         with patch('ps3ctx.issues.urllib.request.urlopen', counted), patch.object(online, 'forced', False):
             with redirect_stdout(io.StringIO()), patch('sys.stderr', io.StringIO()):
                 with self.assertRaises(SystemExit):
