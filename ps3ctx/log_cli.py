@@ -28,6 +28,7 @@ COMMANDS = (
     'calls',
     'search',
     'issues',
+    'disc',
 )
 TYPES = {
     'quiet': ('quiet', 'usage'),
@@ -542,6 +543,65 @@ PLAYER_VIEW = (
 )
 
 
+def disc_view(db, facts, args):
+    """The game's failed look-ups of disc files against the disc's own file list, from its IRD files (online)."""
+    from . import online
+    from .ird import disc_check, disc_misses
+
+    serial = facts.get('serial')
+    misses = disc_misses(db)
+    online.require(
+        f'Checking the {len(misses)} disc path(s) the game could not find against the disc\'s own file list (its IRD '
+        'file) needs the network.'
+    )
+    found = disc_check(db, serial)
+    readable = [i for i in found['irds'] if 'error' not in i]
+    count = max((i['files'] for i in readable), default=0)
+    if not found['irds']:
+        verdict = (
+            f'The IRD database has no IRD for {serial}, so which disc files exist is unknown; the failed look-ups '
+            'alone do not show a missing file.'
+        )
+    elif not readable:
+        verdict = 'No IRD file for this disc could be read, so which disc files exist is unknown.'
+    elif found['missing']:
+        shown = ', '.join(f"{m['path']} [line {m['line']}]" for m in found['missing'][:10])
+        verdict = (
+            f"The disc has {len(found['missing'])} file(s) or folder(s) the game could not find in this dump: {shown}. "
+            'The dump is incomplete or damaged: dump the disc again (or restore those files).'
+        )
+    else:
+        verdict = (
+            f"All {len(misses)} disc path(s) the game could not find are also absent from the disc (it looks for "
+            'optional files), so the log shows no file missing from the dump.'
+            if misses
+            else 'The game found every disc path it looked for.'
+        )
+    header = {
+        'serial': serial,
+        'irds_read': [
+            {k: v for k, v in i.items() if k in ('link', 'game_version', 'files', 'error')} for i in found['irds']
+        ],
+        'disc_files': count,
+        'failed_lookups': len(misses),
+        'missing_from_dump': len(found['missing']),
+        'not_on_disc': len(found['absent_on_disc']),
+        'verdict': verdict,
+    }
+    rows = [dict(m, type='missing-from-dump') for m in found['missing']]
+    if args.json:
+        print(json.dumps({'header': header, 'results': rows}))
+        return
+    print(
+        f"Disc files of {serial} from {len(readable)} IRD file(s) ({count} files): {len(misses)} failed disc "
+        f"look-up(s) in the log, {len(found['missing'])} of them files the disc has, {len(found['absent_on_disc'])} "
+        'not on the disc.'
+    )
+    print(verdict)
+    for m in found['missing'][:None if args.full else 40]:
+        print(f"  {m['path']} ({m['kind']}): {m['call']} {m['error']} [line {m['line']}]")
+
+
 def issues_view(db, facts, args, mask):
     """The RPCS3 issues that name this log's game, read from GitHub so a diagnosis can match its symptoms."""
     from .issues import fatal_place, known_issues as fetch
@@ -889,6 +949,9 @@ def run(args):
             return
         if args.command == 'issues':
             issues_view(db, facts, args, mask)
+            return
+        if args.command == 'disc':
+            disc_view(db, facts, args)
             return
         is_summary = getattr(args, 'action', None) == 'summary'
         if is_summary:

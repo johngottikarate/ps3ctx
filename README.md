@@ -7,7 +7,7 @@ Every answer cites where it came from: an event's line in the log (`[line 110593
 > [!IMPORTANT]
 > **ps3ctx is offline by default: it makes no network calls unless you turn them on.**
 >
-> One feature uses the internet: `issues` (the MCP tool `known_issues`), which checks RPCS3's public bug tracker on GitHub for reports about your game. While it is off, that command says `skipped: needs --online` and gives you the links to search by hand. Everything else works offline.
+> Two features use the internet: `issues` (the MCP tool `known_issues`), which checks RPCS3's public bug tracker on GitHub for reports about your game and how old your RPCS3 build is, and `disc` (MCP `disc_files`), which downloads your disc's IRD file (its official file list) to tell a dump with missing files from a game looking for optional ones. While they are off, they say `skipped: needs --online` (`issues` also gives you the links to search by hand). Everything else works offline.
 >
 > To turn it on, pick one:
 >
@@ -15,7 +15,7 @@ Every answer cites where it came from: an event's line in the log (`[line 110593
 > - **Always, on this computer:** run `python -m ps3ctx online on` once (`python -m ps3ctx online off` turns it off again)
 > - **For an AI assistant (MCP):** add `"PS3CTX_ONLINE": "1"` to the server's `env` in your MCP config, as in [the MCP setup below](#using-it-from-an-ai-assistant-mcp)
 >
-> Run `python -m ps3ctx online` to see whether it is on and every address it can contact. When it is on, ps3ctx contacts only `api.github.com` (the game's title and serial, to search RPCS3's issues) and `github.com` (logs other players attached to those issues). It never sends your files. Details are under [Network use](#network-use-off-unless-you-turn-it-on).
+> Run `python -m ps3ctx online` to see whether it is on and every address it can contact. When it is on, ps3ctx contacts only `api.github.com` (the game's title and serial, to search RPCS3's issues, and RPCS3's newest build), `github.com` (logs other players attached to those issues, and IRD files) and `flexby420.github.io` (the IRD database's list of discs). It never sends your files. Details are under [Network use](#network-use-off-unless-you-turn-it-on).
 
 ## What it reads
 
@@ -58,13 +58,14 @@ Every server ps3ctx can contact when it is on:
 | Server | Used by | What it sends and reads |
 |---|---|---|
 | `api.github.com` | `issues` (MCP `known_issues`) | Searches RPCS3's public issues for the game's title and serial from the log header, then reads the comments of the issues it found, and reads RPCS3's newest published build (its public release list) to say how far behind the log's build is. No token, nothing from your files. Answers are kept for a day. |
-| `github.com` | `issues` (MCP `known_issues`) | Downloads up to nine RPCS3 logs other players attached to those issues and keeps only their build and fatal-error lines (kept for good, since attachments do not change). |
+| `github.com` | `issues` (MCP `known_issues`), `disc` (MCP `disc_files`) | `issues`: downloads up to nine RPCS3 logs other players attached to those issues and keeps only their build and fatal-error lines (kept for good, since attachments do not change). `disc`: downloads the disc's IRD file from the public IRD database (FlexBy420/playstation_3_ird_database), by its serial (kept for good). |
+| `flexby420.github.io` | `disc` (MCP `disc_files`) | Reads the IRD database's list of discs, to find the IRD files for the log's serial. Nothing is sent but the request. Kept for a day. |
 
 All network code goes through `ps3ctx/online.py`, which checks the switches before every call.
 
 ## Using it from an AI assistant (MCP)
 
-`python -m ps3ctx mcp` serves 26 tools over stdio with no extra dependencies. Each tool runs the matching CLI command and returns its text, 40 lines unless the call asks for more (up to 400). Start with `case_open` on a folder that holds the run's files (`RPCS3.log`, `EBOOT.elf`, a cdb stack dump, captures).
+`python -m ps3ctx mcp` serves 27 tools over stdio with no extra dependencies. Each tool runs the matching CLI command and returns its text, 40 lines unless the call asks for more (up to 400). Start with `case_open` on a folder that holds the run's files (`RPCS3.log`, `EBOOT.elf`, a cdb stack dump, captures).
 
 Claude Code (`.mcp.json`):
 
@@ -85,8 +86,8 @@ Add `PS3CTX_ONLINE = "1"` to that `env` to turn the known-issues lookup on.
 
 ## How it was tested
 
-- **64 synthetic tests**: `python -m unittest discover -s ps3ctx/tests`.
-- **60 real-file acceptance checks** on Blitz, Split/Second, Saints Row 2, Tales of Xillia, Prototype, Need for Speed: ProStreet and Armored Core 4 logs, an EBOOT, cdb dumps and captures: `python -m ps3ctx.tests.acceptance_local`. Only names, SHA-1s, counts and times are committed; the files stay on the machine that made them, so the checks skip what you do not have. Each new feature is checked by turning it off and watching its check fail.
+- **67 synthetic tests**: `python -m unittest discover -s ps3ctx/tests`.
+- **61 real-file acceptance checks** on Blitz, Split/Second, Saints Row 2, Tales of Xillia, Prototype, Need for Speed: ProStreet and Armored Core 4 logs, an EBOOT, cdb dumps and captures: `python -m ps3ctx.tests.acceptance_local`. Only names, SHA-1s, counts and times are committed; the files stay on the machine that made them, so the checks skip what you do not have. Each new feature is checked by turning it off and watching its check fail.
 - **Blind tests**: a fresh AI session gets only a case folder and the MCP server, and its diagnosis is graded against a key sealed before the run. Every raw-log read it needed became a feature. Seven cases, nineteen runs, 6.5 to 10 out of 10. The latest, the third Prototype run, scored 9 with no raw-log reads: it matched the RPCS3 issue by the same fatal error in its attached logs. See [blind testing](docs/blind-testing.md).
 
 ## Docs

@@ -381,6 +381,15 @@
       {"run": ["log", "index", "{proto_0408}"]},
       {"run": ["log", "summary"], "expect": [{"header": {"install": "no problem with where RPCS3 is installed"}}]},
       {"run": ["timeline", "--type", "note"], "expect": [{"count": 0}]}]},
+    {"id": "P2.33", "title": "the disc's own file list from its IRD: case 8's missing m710_world.001 is on the disc, so the dump is incomplete; the clean Armored Core 4 log's 6,059 failed look-ups are all files the disc lacks (needs the network)", "steps": [
+      {"run": ["log", "index", "{ac4_0530}"]},
+      {"run": ["disc"], "expect": [
+        {"header": {"serial": "BLUS30027", "disc_files": 9900, "failed_lookups": 101, "missing_from_dump": 1, "not_on_disc": 100, "verdict": {"has": "The dump is incomplete or damaged"}}},
+        {"row": {"path": "/dev_bdvd/PS3_GAME/USRDIR/bind/world/m710_world.001", "kind": "file", "line": 35039}}]},
+      {"run": ["log", "index", "{ac4_1207}"]},
+      {"run": ["disc"], "expect": [
+        {"header": {"disc_files": 9900, "failed_lookups": 6059, "missing_from_dump": 0, "verdict": {"has": "also absent from the disc"}}}]},
+      {"mcp": "disc_files", "offline": true, "expect_error": true, "text": ["skipped: needs --online", "against the disc's own file list"]}]},
     {"id": "P2.28", "title": "frames unknown, not zero, when the frame counter only fires in a load burst (Armored Core 4: a 50-second log with one burst of 363, and a 17-minute log of normal play with nine scattered intervals over 30)", "steps": [
       {"run": ["log", "index", "{ac4_0530}"]},
       {"run": ["log", "summary"], "expect": [

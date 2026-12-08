@@ -46,6 +46,9 @@ in the same function as this run; a match rests on evidence like that, not on th
 log_summary's known_issues line also names the issue search, compatibility \
 entry and wiki page. An issue matches only when the log shares its evidence, not a similar description; a run \
 can fail for its own reasons (missing game files, settings), and "no issue matches" is a valid answer.
+- "Is the dump complete?": disc_files checks every disc path the game could not find against the disc's own \
+file list (its IRD file): a file the disc has but the dump lacks is an incomplete dump; one the disc lacks too is \
+the game probing for an optional file. It needs network use on.
 - "What is this address?": at or fn (functions, imports and strings are named where the image knows them).
 - Network: net_summary, net_changes, and timeline (it joins the capture to the log on one clock).
 Times are game time from the log (seconds, M:SS or H:MM:SS); addresses are hexadecimal. Answers cite \
@@ -283,6 +286,17 @@ TOOLS = [
         'when it is off it says "skipped: needs --online" and gives the links to search by hand.',
         {'log_sha1': WINDOW['log_sha1']},
         lambda a: ['issues', *window_args(a, ('log_sha1',))],
+    ),
+    Tool(
+        'disc_files',
+        'Disc files missing from the dump',
+        'For a disc game (serial starting with B or M): every disc path (/dev_bdvd/) the game failed to find in the '
+        'log, checked against the disc\'s own file list from its IRD file in the public IRD database. A path the disc '
+        'has but the dump lacks means an incomplete or damaged dump; a path the disc does not have either is the game '
+        'looking for an optional file. It sends only the serial (it reads the database\'s list and downloads that '
+        'disc\'s IRD) and needs network use on (PS3CTX_ONLINE=1); off, it says "skipped: needs --online".',
+        {'log_sha1': WINDOW['log_sha1']},
+        lambda a: ['disc', *window_args(a, ('log_sha1',))],
     ),
     Tool(
         'log_search',

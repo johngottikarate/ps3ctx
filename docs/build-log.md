@@ -179,3 +179,7 @@
 **Jonny** — **How old the log's RPCS3 build is** · 2026-12-08 06:50 -06:00 US Central
 
 **Jonny** — `issues` (MCP `known_issues`), which already needs network use on, now also reads RPCS3's newest published Windows build from its public release list on `api.github.com` (one more read, kept for a day) and says how many builds the log's build is behind (`build_note`: on case 8, v0.0.44-20691 is six behind). When the list cannot be read it says so. The README's server table lists it. P2.30 checks it; turning it off fails the check. 64 synthetic tests, 60 real-file checks.
+
+**Jonny** — **Missing disc files, from the disc's IRD** · 2026-12-08 07:15 -06:00 US Central
+
+**Jonny** — New `disc` command and MCP `disc_files` tool (27 tools), online only: every disc path the game could not find is checked against the disc's own file list from its IRD file in the public IRD database RPCS3's support bot uses (FlexBy420/playstation_3_ird_database; list from `flexby420.github.io`, IRDs from `github.com`). The IRD and ISO 9660 (with Joliet) readers are new code. On case 8 the IRD lists 9,900 files and exactly one of the 101 failed look-ups is on the disc: `m710_world.001`, the removed file. On the clean Armored Core 4 log all 6,059 failed look-ups are files the disc lacks. This finds a missing file of any kind, not just a numbered split part. New check P2.33; turning off the comparison, the log paths or Joliet names fails it. 67 synthetic tests, 61 real-file checks.

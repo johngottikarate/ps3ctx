@@ -26,7 +26,12 @@ ENDPOINTS = [
     ),
     (
         'github.com',
-        '`issues` (MCP known_issues): downloads a few RPCS3 logs attached to those issues to read their fatal errors.',
+        '`issues` (MCP known_issues): downloads a few RPCS3 logs attached to those issues to read their fatal '
+        'errors. `disc` (MCP disc_files): downloads the disc\'s IRD file from the public IRD database by its serial.',
+    ),
+    (
+        'flexby420.github.io',
+        '`disc` (MCP disc_files): reads the public IRD database\'s list of discs (which serials have IRD files).',
     ),
 ]
 forced = False  # set by --online for this run
