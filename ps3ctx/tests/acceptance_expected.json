@@ -340,6 +340,12 @@
       {"run": ["search", "GETLLAR pattern"], "expect": [
         {"where": {"compiler_note": false}, "count": 0}]}]},
 
+    {"id": "P2.25", "title": "the known RPCS3 issues for the Tales of Xillia log, read from GitHub (needs the network)", "steps": [
+      {"run": ["log", "index", "{xillia_1817}"]},
+      {"run": ["issues"], "expect": [
+        {"header": {"game": "Tales of Xillia (BLUS31006)"}},
+        {"row": {"number": 12465, "state": "open", "title": {"has": "Tales of Xillia (and 2) crash during first screen when input is detected"}, "body": {"has": "Bandai Namco logo"}}}]}]},
+
     {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
       {"run": ["index", "{eboot}"]},
       {"run": ["stuck", "--stacks", "{stacks_1835}", "--log", "{log_1840}", "--eboot", "9498477219171c66212d770895a45399f0672536", "--at", "18:38"],
@@ -475,6 +481,10 @@
       {"mcp": "case_open", "case": {"logs": ["{xillia_1817}"]}, "max_seconds": 60, "text": ["current log: talesofxillia-hang-20261207-1817.log"]},
       {"mcp": "timeline", "args": {"thread": "PPU 0x1000010", "types": ["raw"], "from": "0:36.8", "to": "0:41.4"}, "text": ["(error=Not found)", "[line 13207]"]},
       {"mcp": "threads", "args": {"thread": "CThread"}, "text": ["ids 0x1000003, 0x1000004", "pick one by its id"]},
-      {"mcp": "threads", "text": ["SPU block is a loop at [0x05a60 -> 0x05a60] (SPU recompiler note: about code being compiled"]}]}
+      {"mcp": "threads", "text": ["SPU block is a loop at [0x05a60 -> 0x05a60] (SPU recompiler note: about code being compiled"]}]},
+    {"id": "P5.11", "title": "MCP: known_issues names the Tales of Xillia issue that matches the endless load (needs the network)", "steps": [
+      {"mcp": "case_open", "case": {"logs": ["{xillia_1817}"]}, "max_seconds": 60, "text": ["current log: talesofxillia-hang-20261207-1817.log"]},
+      {"mcp": "known_issues", "text": ["RPCS3 issues for Tales of Xillia (BLUS31006)", "#12465 open", "crash during first screen when input is detected", "https://github.com/RPCS3/rpcs3/issues/12465"]},
+      {"mcp": "log_summary", "text": ["(MCP known_issues) reads the issues that name the game"]}]}
   ]
 }

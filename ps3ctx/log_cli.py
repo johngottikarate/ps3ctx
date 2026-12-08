@@ -14,7 +14,21 @@ import sys
 from .index import cache_dir, connect
 from .logs import log_index, open_log, seconds
 
-COMMANDS = ('log', 'timeline', 'quiet', 'loops', 'net', 'rate', 'perf', 'files', 'mem', 'threads', 'calls', 'search')
+COMMANDS = (
+    'log',
+    'timeline',
+    'quiet',
+    'loops',
+    'net',
+    'rate',
+    'perf',
+    'files',
+    'mem',
+    'threads',
+    'calls',
+    'search',
+    'issues',
+)
 TYPES = {
     'quiet': ('quiet', 'usage'),
     'loops': ('loop',),
@@ -522,6 +536,43 @@ def search_view(db, args, mask, base):
         print(f'{len(rows) - limit} more distinct lines with --full, or narrow with --from/--to/--thread')
 
 
+def issues_view(facts, args, mask):
+    """The RPCS3 issues that name this log's game, read from GitHub so a diagnosis can match its symptoms."""
+    from .issues import known_issues as fetch
+
+    title, serial = facts.get('title'), facts.get('serial')
+    if not (title or serial):
+        raise ValueError('The log names no game (no title or serial), so there is nothing to search for')
+    issues, queries, fetched = fetch(title, serial)
+    for issue in issues:
+        issue['type'] = 'issue'
+        issue['title'] = mask.text(issue['title'])
+        issue['body'] = mask.text(issue['body'])
+    name = ' '.join(f'{title or ""} ({serial})'.split()) if serial else title
+    opened = sum(1 for i in issues if i['state'] == 'open')
+    if args.json:
+        header = {'game': name, 'queries': queries, 'fetched': fetched, 'open': opened, 'closed': len(issues) - opened}
+        print(json.dumps({'header': header, 'results': issues}))
+        return
+    print(
+        f"RPCS3 issues for {name} from GitHub's issue search ({' and '.join(queries)}; read {fetched}): "
+        f'{opened} open, {len(issues) - opened} closed. An open issue that describes this run\'s symptoms makes it '
+        'a known RPCS3 bug for the game: say so, add the log there and retest on the newest build.'
+    )
+    limit = None if args.full else 15
+    for issue in issues[:limit]:
+        labels = f" [{', '.join(issue['labels'])}]" if issue['labels'] else ''
+        print(
+            f"#{issue['number']} {issue['state']}, opened {issue['created']}, updated {issue['updated']}, "
+            f"{issue['comments']} comments{labels}: {issue['title']}"
+        )
+        if issue['body']:
+            print(f"    {clip(issue['body'], 260)}")
+        print(f"    {issue['url']}")
+    if limit is not None and len(issues) > limit:
+        print(f'{len(issues) - limit} more with --full')
+
+
 def known_issues(facts):
     """Where to check whether a freeze is a known RPCS3 bug for this game, before blaming settings."""
     title, serial = facts.get('title'), facts.get('serial')
@@ -538,7 +589,7 @@ def known_issues(facts):
         f'Before blaming settings or the game, check whether this is a known RPCS3 bug for {name}: '
         + ', '.join(links)
         + '. If an open issue describes it, it is a known RPCS3 bug: say so, add this log there and retest on '
-        + 'the newest RPCS3 build.'
+        + 'the newest RPCS3 build. `issues` (MCP known_issues) reads the issues that name the game.'
     )
 
 
@@ -675,6 +726,9 @@ def run(args):
             return
         if args.command == 'search':
             search_view(db, args, mask, base)
+            return
+        if args.command == 'issues':
+            issues_view(facts, args, mask)
             return
         is_summary = getattr(args, 'action', None) == 'summary'
         if is_summary:

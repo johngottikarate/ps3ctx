@@ -33,7 +33,8 @@ threads still log after a time), calls (every syscall's rate in one interval aga
 timeline around the last activity (types ["raw"] with a thread shows that thread's own log lines), then \
 stuck with the case's stack dump. log_search finds any text in the log's lines (a function, a module, a \
 message) without reading the file.
-- "Is it a known bug?": log_summary's known_issues line names the game's RPCS3 issue search, compatibility \
+- "Is it a known bug?": known_issues reads the RPCS3 issues on GitHub that name the game, with their state and \
+opening text, so you can match this run's symptoms; log_summary's known_issues line also names the issue search, compatibility \
 entry and wiki page. Check them before blaming settings: a freeze an open issue describes is a known RPCS3 bug \
 for that game.
 - "What is this address?": at or fn (functions, imports and strings are named where the image knows them).
@@ -253,6 +254,16 @@ TOOLS = [
             'log_sha1': WINDOW['log_sha1'],
         },
         lambda a: ['calls', *window_args(a, ('from', 'to', 'log_sha1')), *optional(a, 'at', '--at')],
+    ),
+    Tool(
+        'known_issues',
+        'Known RPCS3 issues',
+        'The RPCS3 issues on GitHub whose title names this log\'s game, or that mention its serial: open first, '
+        'with when each was opened and updated, its labels, the start of its text and its link. Use it before '
+        'blaming settings: an open issue that describes the run\'s symptoms makes the freeze a known RPCS3 bug. '
+        'It sends only the game\'s title and serial to GitHub, and keeps the answer for a day.',
+        {'log_sha1': WINDOW['log_sha1']},
+        lambda a: ['issues', *window_args(a, ('log_sha1',))],
     ),
     Tool(
         'log_search',

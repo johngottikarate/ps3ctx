@@ -1,6 +1,10 @@
 # Roadmap
 
-## Open gaps (from the third run of case 6, 8/10, no raw-log reads)
+## Open gaps
+
+None known. The gap from the third run of case 6 is closed: `issues` (MCP `known_issues`) reads the RPCS3 issues that name the game. Next: a fourth run of case 6.
+
+### Closed in this round (from the third run of case 6, 8/10, no raw-log reads)
 
 - **Reading the known issues.** `known_issues` names the game's issue search, compatibility entry and wiki page, but no tool reads them, and a blind session works from the tools alone. All three runs of case 6 left the known bug unconfirmed; the third took the stalled load for a finished one and suggested the game was waiting for input. Issue 12465's title ("crash during first screen when input is detected") would have settled it. A tool could fetch the open RPCS3 issues whose title names the game (the GitHub search API, sending only the game's title).
 
