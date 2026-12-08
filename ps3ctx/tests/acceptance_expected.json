@@ -386,13 +386,15 @@
     {"id": "P2.29", "title": "the negative control (Armored Core 4 with a split map file missing): the missing part named with the fatal error, probes left out, the fault's likely instruction and text registers, a self-fatal worded as such, and known-issue wording that does not push toward a match", "steps": [
       {"run": ["log", "index", "{ac4_0530}"]},
       {"run": ["log", "summary"], "expect": [
-        {"header": {"fatal": {"has": "1.0 s before the first fatal error, game file not found: /dev_bdvd/PS3_GAME/USRDIR/bind/world/m710_world.001, the part after m710_world.000, which TutorialScene read 0.003 s before [line 35015]. A split file missing its next part most likely means the game copy is incomplete or damaged"},
+        {"header": {"fatal": {"has": "1.0 s before the first fatal error, game file not found: /dev_bdvd/PS3_GAME/USRDIR/bind/world/m710_world.001, the part after m710_world.000, which TutorialScene read 0.003 s before [line 35015]. The game read 2 later part(s) of other split files in this run (app.001, app.002), so it reads split files normally; this part alone is gone. A split file missing its next part most likely means the game copy is incomplete or damaged"},
                     "missing_game_files": {"prefix": "1 split game file part(s) not found after the part before was read: /dev_bdvd/PS3_GAME/USRDIR/bind/world/m710_world.001"},
                     "known_issues": {"prefix": "Whether this is a known RPCS3 bug for Armored Core 4 (BLUS30027): "}}},
         {"header": {"known_issues": {"has": "a similar description or the same game is not enough"}}}]},
       {"run": ["files", "--full"], "expect": [
         {"where": {"type": "missing"}, "count": 1},
-        {"row": {"type": "missing", "line": 35039, "thread": "TutorialScene", "fields.previous_line": 35015}}]},
+        {"row": {"type": "missing", "line": 35039, "thread": "TutorialScene", "fields.previous_line": 35015,
+                 "fields.other_parts_read": ["/dev_bdvd/PS3_GAME/USRDIR/bind/app.001", "/dev_bdvd/PS3_GAME/USRDIR/bind/app.002"],
+                 "summary": {"has": "The game read 2 later part(s) of other split files in this run (app.001, app.002), so it reads split files normally; this part alone is gone."}}}]},
       {"run": ["timeline", "--type", "context"], "expect": [
         {"where": {"type": "context"}, "count": 1},
         {"row": {"type": "context", "thread": "main_thread", "fields.fault_candidates": ["lwz r0,0x2c(r31) at 0x5e67c8 (r31=0x258 plus 0x2c)"],

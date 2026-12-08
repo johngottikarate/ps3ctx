@@ -120,6 +120,8 @@ class LogTests(unittest.TestCase):
         fs = '{PPU[0x1000027] Thread (Loader) [0x15f01ee4]} sys_fs: '
         disc = '/dev_bdvd/PS3_GAME/USRDIR/bind/world/'
         lines = [
+            f"·W 0:00:00.500000 {fs}sys_fs_open(): fd=4, Regular file, '/dev_bdvd/PS3_GAME/USRDIR/bind/app.001', "
+            'Mode: 0x0, Flags: 0x0, Pos/Size: 0/10 (0x0/0xa), Read/Written: 0/0 (0x0/0x0)',
             f"·W 0:00:01.000000 {fs}sys_fs_open(): fd=3, Regular file, '{disc}w.000', Mode: 0x0, Flags: 0x0, "
             'Pos/Size: 0/4152 (0x0/0x1038), Read/Written: 0/0 (0x0/0x0)',
             f"·W 0:00:01.000100 {fs}sys_fs_close(fd=3): Regular file, '{disc}w.000', Mode: 0x0, Flags: 0x0, "
@@ -136,7 +138,8 @@ class LogTests(unittest.TestCase):
         query('log', 'index', str(log))
         rows = query('timeline', '--type', 'missing')['results']
         self.assertEqual([r['fields']['path'] for r in rows], [f'{disc}w.001'])
-        self.assertIn('the part after w.000, which Loader read 0.000 s before [line 1]', rows[0]['summary'])
+        self.assertIn('the part after w.000, which Loader read 0.000 s before [line 2]', rows[0]['summary'])
+        self.assertIn('The game read 1 later part(s) of other split files in this run (app.001)', rows[0]['summary'])
         header = query('log', 'summary')['header']
         self.assertIn(f'1.0 s before the first fatal error, game file not found: {disc}w.001', header['fatal'])
         self.assertTrue(header['missing_game_files'].startswith('1 split game file part(s) not found'))

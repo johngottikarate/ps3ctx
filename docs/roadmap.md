@@ -2,9 +2,13 @@
 
 ## Open gaps
 
-None known from case 8's first run (3/10); a rerun of case 8 is next. Then: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds.
+Case 8's rerun scored 9.5; its half point is closed below. Next: `missing` covers only split-file parts, so look for other strong signs of a damaged game copy without flagging probes. Then: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds.
 
-### Closed in this round (from the first run of case 8, the negative control, 3/10)
+### Closed in this round (from the case 8 rerun, 9.5/10, no raw-log reads)
+
+- **Other split files read fine.** The session said `m710_world.001` was the only `.001` part the game asked for; the game had read `app.001` and `app.002` at boot. The `missing` event now names the later parts of other split files read in the same run, so the game is shown to read split files normally.
+
+### Closed before it (from the first run of case 8, the negative control, 3/10)
 
 - **A missing game file buried among probes.** The failed lookup of `m710_world.001` was in the session's own `timeline` output among about 20 failed lookups of optional files, and it passed over it. ps3ctx now finds a numbered part of a split game file the game could not find after reading the part before (`missing`), and `fatal` names it when it comes within 60 s before the error.
 - **Wording that pushed toward a known issue.** The summary said "Before blaming settings or the game, check whether this is a known RPCS3 bug", and `known_issues` that an open issue describing the symptoms makes it a known bug. Both now say an issue matches only on shared evidence, that many reports for one game look alike, and that no match is an answer.

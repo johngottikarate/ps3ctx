@@ -797,6 +797,10 @@ class Detector:
         it (name.000). Games probe for many optional files that do not exist, and those failed lookups are normal;
         a missing next part of a file the game is reading is not optional, and points to an incomplete game copy."""
         found = []
+        # Other split game files whose later parts the game read in this run: the game reads split files normally.
+        parts_read = sorted(
+            p for p in self.opened_paths if p.startswith(GAME_FILES) and (m := PART.match(p)) and int(m[2]) > 0
+        )
         for path, row in self.missing.items():
             m = PART.match(path)
             if not m or int(m[2]) == 0 or path in self.opened_paths:
@@ -807,11 +811,20 @@ class Detector:
                 continue
             read = opened[1] if opened[1].gtime <= row.gtime else opened[0]
             name, previous = path.rsplit('/', 1)[1], before.rsplit('/', 1)[1]
+            others = [p for p in parts_read if p.rsplit('.', 1)[0] != m[1]]
+            if others:
+                shown = ', '.join(p.rsplit('/', 1)[1] for p in others[:3])
+                read_fine = (
+                    f'The game read {len(others)} later part(s) of other split files in this run ({shown}'
+                    f'{", ..." if len(others) > 3 else ""}), so it reads split files normally; this part alone is gone. '
+                )
+            else:
+                read_fine = ''
             self.emit(
                 'missing',
                 row,
                 f'game file not found: {path}, the part after {previous}, which {read.thread} read '
-                f'{row.gtime - read.gtime:.3f} s before [line {read.line}]. A split file missing its next part most likely '
+                f'{row.gtime - read.gtime:.3f} s before [line {read.line}]. {read_fine}A split file missing its next part most likely '
                 'means the game copy is incomplete or damaged (re-dump or verify the game files); the game\'s many other failed '
                 'lookups are usually probes for optional files',
                 path=path,
@@ -819,6 +832,7 @@ class Detector:
                 previous=before,
                 previous_line=read.line,
                 previous_gtime=read.gtime,
+                other_parts_read=others,
             )
             found.append(path)
         if found:
