@@ -2,9 +2,14 @@
 
 ## Open gaps
 
-Case 2's lookup-off rerun scored 9.5; its half point is closed below. Next: `missing` covers only split-file parts, so look for other strong signs of a damaged game copy without flagging probes. Then: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds.
+Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: `missing` covers only split-file parts, so look for other strong signs of a damaged game copy without flagging probes. Then: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds.
 
-### Closed in this round (from case 2 with known issues off, run 27, 9.5/10, no raw-log reads)
+### Closed in this round (from case 1 with known issues off, run 28, 9/10, seven raw reads of the stack dump)
+
+- **What a state means.** `stuck` named main_thread `parked` and `_cellsurMixerMain` `lock-wait`, but not what those mean, so the run read the dump's frames to see that `parked` is `ppu_thread::cpu_wait` from `check_state` (waiting for the PPU scheduler) and `lock-wait` a `shared_mutex` wait. `stuck` now prints the states in words, with the run's `PPU Threads`.
+- **Where the frames are.** `stuck` did not give its snapshot's id or say how to see a thread's frames, and `snapshots` shown whole listed about 110 host threads in dump order, so the PPU threads fell past the answer's end. `stuck` now names the snapshot and the call that shows a thread's frames, and `snapshots` lists the stopped PPU threads first.
+
+### Closed before it (from case 2 with known issues off, run 27, 9.5/10, no raw-log reads)
 
 - **Whose RAM.** The run saw the PC's RAM reach 100% at 2:39 and could not tell whether that was RPCS3's memory, so it named the RAM as a possible second cause of the freeze (run 26 also left whose RAM it was open). RPCS3's Performance Sensor reads the whole PC's memory in use from the OS (`GlobalMemoryStatusEx`, `/proc/meminfo`). `ram-high` and the `perf` header now say so, and the header carries `ram_total_mb` and `ram_peak_mb` as the MCP text already claimed.
 - **Whose calls.** It saw `sys_timer_usleep` jump to 90,000 a second and said the log does not name the thread. That is right: RPCS3's usage lists add up every PPU thread. `calls` now says so, so no run reads a rate as one thread's.

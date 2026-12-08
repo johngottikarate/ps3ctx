@@ -248,3 +248,11 @@
 **Jonny** — **The sensor's RAM and the usage lists say what they count** · 2026-12-08 09:13 -06:00 US Central
 
 **Jonny** — From run 27. RPCS3's Performance Sensor reads the whole PC's memory in use from the OS, not RPCS3's: `ram-high` now ends "in use on the PC (all programs, not RPCS3 alone)", and the `perf` header gives `ram_total_mb`, `ram_peak_mb` and that note (the MCP text already promised the two numbers there; only `log index` had them). `calls` says the usage lists add up all PPU threads, so a rate does not name a thread. Log caches move to version 27. P2.14, P2.23, P5.2 and P5.8 check it; removing any of the four fails them.
+
+**Jonny** — **Blind test, case 1, with known issues off** · 2026-12-08 09:21 -06:00 US Central
+
+**Jonny** — The Blitz 6:35 p.m. cellAudio deadlock from its log and cdb stack dump, no EBOOT, disc check on, lookup off. Score: 9/10. It found every finding: main_thread quiet from 1:30.889 after 189 `cellAudioPortOpen` calls, parked inside it, `_cellsurMixerMain` and the cellAudio thread on the audio lock, an RPCS3 deadlock with PPU Threads 2, `PPU Threads: 3` and a source fix. It lost the method point for seven direct reads of `cdb-stacks.txt`.
+
+**Jonny** — **`stuck` says what its states mean and where the frames are** · 2026-12-08 09:21 -06:00 US Central
+
+**Jonny** — From run 28. `stuck` now prints the states in words (`parked` is `ppu_thread::cpu_wait` from `check_state`, waiting for the PPU scheduler and keeping any lock its HLE call took; `lock-wait` is an RPCS3 `shared_mutex` wait that keeps the PPU slot) with the joined log's `PPU Threads`, and names its snapshot and the `snapshots` call that shows a thread's frames. `snapshots` shown whole lists the stopped PPU threads first instead of the host threads in dump order. P3.1 and P5.1 check it; removing any of the four fails them.

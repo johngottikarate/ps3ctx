@@ -70,7 +70,9 @@ Run `log index <file>` again to rebuild a cache created before Review 3.
 
 Use `python -m ps3ctx stuck --stacks <saved-dump> --log <log> --eboot <sha1> --at 18:38` for offline inspection. The report classifies host stacks, looks for known freeze signatures and joins PPU threads to the log and image index. A timestamp in the dump supplies the wall time when available. Without one, `--at` sets the time or the command labels the dump's modification time as file time. Offline dumps may lack the executable hash.
 
-`snap list` lists saved snapshots. `snap show <id> --thread <name-or-id>` expands a thread's frames. Use `timeline --type snapshot` to see snapshots associated with the selected log. Use `--json` for structured output and `--full` to expand the report.
+The report says what its states mean: `parked` is `ppu_thread::cpu_wait` from `check_state`, waiting for the PPU scheduler and keeping any lock its HLE call took; `lock-wait` is a wait on an RPCS3 `shared_mutex` that keeps the PPU slot; `idle` is a game sync call; `host-wait` an RPCS3 or OS thread waiting. It gives the joined log's `PPU Threads` (JSON `ppu_threads`) and names its snapshot.
+
+`snap list` lists saved snapshots. `snap show <id> --thread <name-or-id>` (MCP `snapshots` with id and thread) expands a thread's frames; `snap show <id>` alone lists every thread's state, the stopped PPU threads first. Use `timeline --type snapshot` to see snapshots associated with the selected log. Use `--json` for structured output and `--full` to expand the report.
 
 For a live check, set `pdb_dir` in the local `snapshot-config.json` in the cache directory. `stuck --pid auto` requires exactly one RPCS3 process and verifies the executable and PDB GUID and age before attaching. `--gdb` reads PPU registers via the local stub. Connecting pauses RPCS3, which may need to be resumed from its menu. Symbols, live dump bytes and snapshots stay in the local cache.
 

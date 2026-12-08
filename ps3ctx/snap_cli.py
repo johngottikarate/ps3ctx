@@ -26,6 +26,21 @@ class SnapshotMask(Mask):
         return super().text(snap.WINDOWS_PATH.sub('<path>', value))
 
 
+STATES_NOTE = (
+    'States: parked = stopped in ppu_thread::cpu_wait from check_state: RPCS3 holds the thread, which in a running '
+    'game means it waits for the PPU scheduler to let it run (PPU Threads sets how many run at once), and it keeps '
+    'any lock its HLE call took; lock-wait = blocked on an RPCS3 mutex (shared_mutex), keeping its PPU slot; '
+    'idle = waiting in a game sync call (sys_cond_wait and the like); host-wait = an RPCS3 or OS thread waiting.'
+)
+
+
+def stop_rank(t):
+    """Threads that stopped first: the ones the log saw stop, then parked, lock-wait, other PPU, the rest."""
+    if 'loop' in t or 'quiet' in t:
+        return -1
+    return {'parked': 0, 'lock-wait': 1}.get(t['state'], 2 if t['ppu_id'] else 3)
+
+
 def metadata(log):
     return {k: json.loads(v) for k, v in log.execute('SELECT * FROM meta')} if log else {}
 
@@ -107,6 +122,7 @@ def collect(args):
             process=dict(pid=pid, exe_sha1=exe),
             symbols_mismatch=mismatch,
             log_sha1=meta.get('sha1'),
+            ppu_threads=meta.get('PPU Threads'),
             threads=threads,
             counts=snap.counts(threads),
             matches=list(snap.signatures(threads)),
@@ -180,6 +196,13 @@ def render(snapshot, threads, args, frames=False, hidden=None):
         ]
     if snapshot.get('pdb_dir'):
         rows.append('PDB ' + snapshot['pdb_dir'])
+    if hidden is not None:
+        setting = snapshot.get('ppu_threads')
+        rows.append(STATES_NOTE + (f' This run has PPU Threads={setting}.' if setting else ''))
+        rows.append(
+            f"Snapshot {snapshot['id'][:8]}: snapshots with that id and a thread (its name or PPU id) shows the "
+            'thread\'s frames; with the id alone, every thread, the stopped ones first.'
+        )
     if not snapshot['matches']:
         rows.append('No known signature matched')
     if snapshot.get('symbols_mismatch'):
@@ -293,6 +316,7 @@ def main(argv):
             ]
             if args.thread and not threads:
                 raise ValueError('Snapshot thread not found')
+            threads.sort(key=stop_rank)
             render(s, threads, args, frames=bool(args.thread or args.full))
     except (OSError, ValueError, sqlite3.Error, struct.error, subprocess.SubprocessError) as exc:
         parser.exit(1, 'error: ' + SnapshotMask(cache_dir()).text(str(exc)) + '\n')

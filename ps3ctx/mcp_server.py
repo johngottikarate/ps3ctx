@@ -377,7 +377,8 @@ TOOLS = [
     Tool(
         'stuck',
         'Freeze report',
-        'Each thread at a freeze: state (parked, lock-wait, idle, running), where it is, last log activity and '
+        'Each thread at a freeze: state (parked, lock-wait, idle, running; the output says what each means), where '
+        'it is, last log activity and '
         'any matched known signature. Uses a saved cdb stack dump, or attaches cdb read-only to a running '
         'RPCS3 by process ID. Without either, uses the stack dump listed in the open case.',
         {
@@ -392,7 +393,8 @@ TOOLS = [
     Tool(
         'snapshots',
         'Saved freeze snapshots',
-        'List saved stuck snapshots, or show one (optionally one thread with its frames).',
+        'List saved stuck snapshots, or show one: every thread\'s state, the stopped PPU threads first '
+        '(parked, lock-wait), or with thread one thread\'s frames.',
         {
             'id': string('Snapshot ID or prefix to show; omit to list.'),
             'thread': string('Thread name, host ID or PPU ID within the snapshot.'),

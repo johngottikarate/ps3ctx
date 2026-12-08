@@ -71,6 +71,18 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(listing[0]['id'], report['id'])
         detail = invoke(snap_cli.main, 'snap', 'show', report['id'][:8], '--thread', '0x101')
         self.assertEqual(detail['threads'][0]['name'], 'toy_mixer')
+        # The report says what its states mean and how to see a thread's frames.
+        with redirect_stdout(io.StringIO()) as out:
+            snap_cli.main(['stuck', '--stacks', str(path), '--log', str(SAMPLE), '--at', '23:59:20'])
+        text = out.getvalue()
+        self.assertIn('States: parked = stopped in ppu_thread::cpu_wait', text)
+        self.assertIn(f"Snapshot {report['id'][:8]}: snapshots with that id and a thread", text)
+        # Shown whole, a snapshot lists the stopped PPU threads before the host threads.
+        shown = invoke(snap_cli.main, 'snap', 'show', report['id'][:8])['threads']
+        ranks = [snap_cli.stop_rank(t) for t in shown]
+        self.assertEqual(ranks, sorted(ranks))
+        self.assertTrue(shown[0]['ppu_id'])
+        self.assertFalse(shown[-1]['ppu_id'])
 
     def test_near_miss(self):
         modified = DUMP.read_text().replace('cellAudioPortOpen', 'sys_cond_wait').replace('allocate_port', 'toy_wait')

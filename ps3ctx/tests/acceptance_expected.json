@@ -460,7 +460,7 @@
        "max_seconds": 5, "expect": [
         {"header": {"counts.threads": 141, "counts.ppu": 28, "counts.ppu_states.parked": 5, "counts.ppu_states.lock-wait": 1,
                     "counts.host_lock_wait": 1, "counts.host_wait": 111, "counts.running": 1,
-                    "matches.0.id": "rpcs3-cellaudio-ppu-slot-deadlock"}},
+                    "matches.0.id": "rpcs3-cellaudio-ppu-slot-deadlock", "ppu_threads": "2"}},
         {"row": {"name": "main_thread", "ppu_id": "0x1000000", "state": "parked", "hle": "cellAudioPortOpen",
                  "loop.count": 189, "loop.end": {"~": 90.889, "tol": 0.01}, "last.function": "0x420ed0"}},
         {"row": {"name": "_cellsurMixerMain", "state": "lock-wait", "hle": "cellAudioGetPortBlockTag"}},
@@ -528,7 +528,13 @@
       {"mcp": "loops", "max_seconds": 5, "text": ["cellAudioPortOpen", "189  to 1:30.889"]},
       {"mcp": "stuck", "args": {"at": "18:38"}, "max_seconds": 5, "text": [
         "MATCH rpcs3-cellaudio-ppu-slot-deadlock", "main_thread 0x1000000 parked  HLE cellAudioPortOpen",
-        "_cellsurMixerMain 0x1000012 lock-wait", "cellAudio Thread host lock-wait"]},
+        "_cellsurMixerMain 0x1000012 lock-wait", "cellAudio Thread host lock-wait",
+        "parked = stopped in ppu_thread::cpu_wait from check_state", "keeping its PPU slot", "This run has PPU Threads=2.",
+        "Snapshot 5288fa65: snapshots with that id and a thread"]},
+      {"mcp": "snapshots", "args": {"id": "5288fa65"}, "max_seconds": 5, "text": [
+        "main_thread 0x1000000 parked  HLE cellAudioPortOpen", "_cellsurMixerMain 0x1000012 lock-wait"]},
+      {"mcp": "snapshots", "args": {"id": "5288fa65", "thread": "main_thread"}, "max_seconds": 5, "text": [
+        "rpcs3!ppu_thread::cpu_wait", "rpcs3!cell_audio_thread::allocate_port"]},
       {"mcp": "at", "args": {"address": "0x421114"}, "text": ["bl 0x6f972c  ; cellAudioPortOpen [nid]"]}]},
 
     {"id": "P5.2", "title": "MCP: the 9:04 p.m. join freeze from its log alone (loop, quiet, device lost, audio-loop label in full)", "steps": [
