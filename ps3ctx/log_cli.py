@@ -29,6 +29,7 @@ COMMANDS = (
     'search',
     'issues',
     'disc',
+    'kernel',
 )
 TYPES = {
     'quiet': ('quiet', 'usage'),
@@ -511,6 +512,127 @@ def calls_view(db, args, mask, base):
     print(f'[line {line}]' if args.at is not None else f'Last list in the window: [line {line}]')
     if limit is not None and len(rows) > limit:
         print(f'{len(rows) - limit} more calls with --full')
+
+
+NO_KERNEL_DUMP = (
+    'No Kernel Explorer dump in this log. To get one, while the game is frozen: in RPCS3, Utilities > Kernel '
+    'Explorer > Log All, then close RPCS3 so the log is written'
+)
+
+
+def kernel_view(db, args, mask, base):
+    """The Kernel Explorer dump: each PPU thread's status, call and wait, who holds which lock, circles of waits."""
+    from . import kernel
+
+    dumps = db.execute(
+        "SELECT gtime,thread,summary,fields,line FROM events WHERE type='kernel' ORDER BY gtime,line"
+    ).fetchall()
+    if not dumps:
+        raise ValueError(NO_KERNEL_DUMP)
+    pick, note = dumps[-1], None
+    if args.at is not None:
+        before = [d for d in dumps if d[0] <= args.at]
+        pick = before[-1] if before else dumps[0]
+        if not before:
+            note = f'no dump at or before {clock(args.at)}: this is the first one, after it'
+    gtime, _, summary, fields, line = pick
+    dump = json.loads(fields)
+    wall = (base + timedelta(seconds=gtime)).strftime('%H:%M:%S.%f')[:-3] if base else '?'
+    names = {t['id']: t['name'] for t in dump['threads']}
+    objects = {o['id']: o for o in dump['objects']}
+
+    def waits(t):
+        parts = []
+        for oid in t.get('waits_on', []):
+            o = objects.get(oid)
+            if not o:
+                continue
+            text = 'waits on ' + kernel.describe(o)
+            if o.get('mutex'):
+                text += f" (its mutex {o['mutex']})"
+            if o['owner'] and o['owner'] != t['id']:
+                text += f" held by {names.get(o['owner'], o['owner'])} {o['owner']}"
+            parts.append(text)
+        held = [kernel.describe(objects[h]) for h in t.get('holds', []) if h in objects]
+        if held:
+            parts.append('holds ' + ', '.join(held))
+        return '; '.join(parts)
+
+    blocked = set(dump['blocked'])
+    order = sorted(
+        dump['threads'],
+        key=lambda t: (t['id'] not in blocked, not t.get('holds'), t['place'] != 'In', -(t['waited'] or 0)),
+    )
+    rows = []
+    for t in order:
+        call = f"{t['place']} func {t['func'] or '(none)'}" + (
+            f" ({t['waited']:g} s)" if t['waited'] is not None else ''
+        )
+        rows.append(
+            dict(
+                type='kernel-thread',
+                thread=t['name'],
+                id=t['id'],
+                status=t['status'],
+                state=t['state'],
+                call=call,
+                waits=waits(t),
+                prio=t['prio'],
+                line=t['line'],
+            )
+        )
+    verdict = kernel.cycle_text(dump) or [
+        f"{len(blocked)} threads wait on a lock another thread holds (no circle)"
+        if blocked
+        else 'No thread waits on a lock another thread holds: no deadlock among kernel locks in this dump'
+    ]
+    if not dump['cycles']:
+        verdict.append(kernel.HOST_LOCKS)
+    held = [o for o in dump['objects'] if o['kind'] in kernel.HELD and o['owner']]
+    head = (
+        f"Kernel Explorer dump at {clock(gtime)} ({wall}) [lines {line}–{dump['last_line']}]: {dump['title']}"
+        + (f'; dump {dumps.index(pick) + 1} of {len(dumps)} in this log (at picks one)' if len(dumps) > 1 else '')
+        + (f'; {note}' if note else '')
+    )
+    if args.json:
+        header = dict(
+            title=dump['title'],
+            gtime=gtime,
+            line=line,
+            last_line=dump['last_line'],
+            verdict=verdict,
+            sections=dump['sections'],
+            held=held,
+            spu=dump['spu'],
+            dumps=len(dumps),
+            status_note=kernel.STATUS_NOTE,
+            note=note,
+        )
+        print(json.dumps({'header': mask.apply(header), 'results': [mask.apply(r) for r in rows]}))
+        return
+    out = [head, *verdict]
+    for o in held:
+        waiting = ', '.join(names.get(w.split()[0], w) + ' ' + w for w in o['waiters'])
+        out.append(
+            f"Held: {kernel.describe(o)} by {names.get(o['owner'], o['owner'])} {o['owner']}"
+            + (f'; waiting: {waiting}' if waiting else '')
+        )
+    out.append(f"PPU threads ({len(rows)}), the ones waiting on a held lock first, then by time in their call:")
+    for r in rows:
+        out.append(
+            f"  {r['thread']} {r['id']} {r['status']} {r['state']} {r['call']}"
+            + (f"; {r['waits']}" if r['waits'] else '')
+        )
+    if dump['spu']:
+        out.append(
+            f"SPU threads ({len(dump['spu'])}): "
+            + '; '.join(f"{s['name'] or s['id']} {s['type']} {s['state']}" for s in dump['spu'])
+        )
+    out.append('Kernel objects: ' + ', '.join(f'{k} {v}' for k, v in dump['sections'].items()))
+    out.append(kernel.STATUS_NOTE)
+    if not args.full and len(out) > 40:
+        out = out[:39] + ['More with --full']
+    print('\n'.join(mask.text(s) for s in out))
 
 
 def search_view(db, args, mask, base):
@@ -1048,6 +1170,9 @@ def run(args):
         if args.command == 'search':
             search_view(db, args, mask, base)
             return
+        if args.command == 'kernel':
+            kernel_view(db, args, mask, base)
+            return
         if args.command == 'issues':
             issues_view(db, facts, args, mask)
             return
@@ -1067,6 +1192,12 @@ def run(args):
             )
             if ending := fatal_errors(db, facts):
                 header['fatal'] = mask.text(ending)
+            dumps = db.execute("SELECT gtime,line,summary FROM events WHERE type='kernel' ORDER BY gtime").fetchall()
+            if dumps:
+                header['kernel'] = (
+                    ', '.join(f'{clock(g)} [line {n}]' for g, n, _ in dumps)
+                    + f': Kernel Explorer dump; kernel (MCP kernel) reads it. Last: {dumps[-1][2]}'
+                )
         if args.json:
             print('{"header":' + json.dumps(header) + ',"results":[', end='')
         else:
@@ -1109,6 +1240,7 @@ def run(args):
                         'usage',
                         'missing',
                         'note',
+                        'kernel',
                     )
                     and row['fields'].get('level') != 'F'
                 ):  # written by ps3ctx, or a fatal error: must arrive whole
@@ -1182,6 +1314,8 @@ def main(argv):
         parser.add_argument('--net', type=Path, metavar='CAPTURE')
     if argv[0] == 'calls':
         parser.add_argument('--at', type=seconds, help='the usage interval that ends at or after this game time')
+    if argv[0] == 'kernel':
+        parser.add_argument('--at', type=seconds, help='the Kernel Explorer dump at or before this game time')
     if argv[0] == 'mem':
         parser.add_argument(
             '--addr', type=lambda v: int(v, 16), help='guest address (hex) to trace through map and unmap calls'

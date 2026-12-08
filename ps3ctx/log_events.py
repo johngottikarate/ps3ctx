@@ -8,6 +8,8 @@ import re
 from statistics import median
 from types import SimpleNamespace
 
+from . import kernel
+
 NOISE = re.compile(
     '|'.join('(?:' + s + ')' for s in Path(__file__).with_name('log-noise.txt').read_text().splitlines() if s), re.I
 )
@@ -578,6 +580,8 @@ class Detector:
         fatal = bool(block) and row.level == 'F' and row.gtime - start.gtime <= 1
         if block and start.text == '':
             self.describe_block(start, row, block, fatal)
+        if block and start.channel == 'SYS' and start.text.startswith(kernel.HEAD):
+            self.kernel_dump(start, block)
         if not fatal:
             return
         sections, name = {}, None
@@ -589,6 +593,26 @@ class Detector:
                 sections[name].append((n, line))
         for name, lines in sections.items():
             self.context(start, row, name, lines)
+
+    def kernel_dump(self, start, block):
+        """RPCS3's Kernel Explorer "Log All": the kernel's threads and sync objects, who holds and who waits."""
+        dump = kernel.parse(block)
+        if not dump['threads']:
+            return
+        kept = [o for o in dump['objects'] if o['waiters'] or o['owner'] or o['owner_text'] not in (None, '00', 'free')]
+        self.emit(
+            'kernel',
+            start,
+            kernel.summary(dump),
+            title=start.text[len(kernel.HEAD) :],
+            last_line=dump['last_line'],
+            sections=dump['sections'],
+            threads=dump['threads'],
+            spu=dump['spu'],
+            objects=kept,
+            cycles=dump['cycles'],
+            blocked=dump['blocked'],
+        )
 
     def describe_block(self, start, row, block, fatal):
         """Say what follows an empty message line, so a timeline of raw lines does not show it blank."""

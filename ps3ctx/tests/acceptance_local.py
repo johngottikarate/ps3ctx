@@ -74,6 +74,8 @@ def run(argv):
 def lookup(obj, path):
     for part in path.split('.'):
         if isinstance(obj, list):
+            if not part.isdigit() or int(part) >= len(obj):
+                return KeyError  # a missing item fails the check rather than stopping the run
             obj = obj[int(part)]
         elif isinstance(obj, dict) and part in obj:
             obj = obj[part]

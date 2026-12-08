@@ -2,9 +2,14 @@
 
 ## Open gaps
 
-Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: `missing` covers only split-file parts, so look for other strong signs of a damaged game copy without flagging probes. Then: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds.
+Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: `missing` covers only split-file parts, so look for other strong signs of a damaged game copy without flagging probes. Then: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has read only a dump taken at the Blitz menu: a Log All dump from a frozen game would check its deadlock verdict on real data.
 
-### Closed in this round (from case 1 with known issues off, run 28, 9/10, seven raw reads of the stack dump)
+### Closed in this round (Kernel Explorer, on Jonny's request)
+
+- **What each thread waits on, and who holds it.** The log showed which threads went quiet and the stack dump where the host threads stopped, but nothing listed the game's own kernel objects. RPCS3's Kernel Explorer can write them all into the log (Log All). `kernel` reads that dump: each PPU thread's call and how long it has been in it, the object it waits on and that object's holder, and any circle of waits. The format was taken from a real dump, which differed from RPCS3's source in four places (`Owner: 00`, the state flags, no comma before `Joiner`, a blank line as its end).
+- **A missing list item stopped the check run.** An expected value at a list index the output did not have raised an error and ended the acceptance run instead of failing that check. It now fails the check.
+
+### Closed before it (from case 1 with known issues off, run 28, 9/10, seven raw reads of the stack dump)
 
 - **What a state means.** `stuck` named main_thread `parked` and `_cellsurMixerMain` `lock-wait`, but not what those mean, so the run read the dump's frames to see that `parked` is `ppu_thread::cpu_wait` from `check_state` (waiting for the PPU scheduler) and `lock-wait` a `shared_mutex` wait. `stuck` now prints the states in words, with the run's `PPU Threads`.
 - **Where the frames are.** `stuck` did not give its snapshot's id or say how to see a thread's frames, and `snapshots` shown whole listed about 110 host threads in dump order, so the PPU threads fell past the answer's end. `stuck` now names the snapshot and the call that shows a thread's frames, and `snapshots` lists the stopped PPU threads first.

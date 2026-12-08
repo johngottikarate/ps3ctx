@@ -54,7 +54,7 @@ USAGE_COUNT = re.compile(r'^\s*⁂\s+(\w+)\s+\[(\d+)\]')
 PAD = re.compile(
     r"^(?:gui_pad_thread: )?Pad (\d+): device='.*', handler=([^,]+), VID=(0x[0-9a-fA-F]+), PID=(0x[0-9a-fA-F]+)"
 )
-LOG_CACHE_VERSION = 27
+LOG_CACHE_VERSION = 28
 RAW = namedtuple('Raw', 'line gtime level kind tid thread hle lr addr library channel text')
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);

@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout, closing
+from contextlib import redirect_stderr, redirect_stdout, closing
 import io
 import json
 import os
@@ -1069,6 +1069,88 @@ class LogTests(unittest.TestCase):
             '0.012 s after a fatal error on RSX: Thread terminated due to fatal error: ' + place, events['frozen']
         )
         self.assertIn("the thread's last OS error code", events['frozen'])
+
+    def test_kernel_explorer_dump_threads_waits_and_a_deadlock_circle(self):
+        log = self.path / 'kex.txt'
+        log.write_text(
+            '\n'.join(
+                [
+                    '·S 0:00:01.000000 SYS: Booting',
+                    '·! 0:00:05.000000 {PPU[0x1000000] Thread (main_thread) [HLE:0x4000, LR:0x10]} sys: tick()',
+                ]
+            )
+            + '\n',
+            encoding='utf-8',
+        )
+        query('log', 'index', str(log))
+        with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            query('kernel')
+        self.assertIn('Utilities > Kernel Explorer > Log All', err.getvalue())
+        log.write_text(
+            '\n'.join(
+                [
+                    '·S 0:00:01.000000 SYS: Booting',
+                    '·S 0:00:09.500000 SYS: Kernel Explorer: Toy Game [BLUS00000]',
+                    ' Process 0x00000001: Total Memory Usage: 0x1000/0x2000 (0.00/0.01 MB)',
+                    '  Mutexes (2)',
+                    '   Mutex 0x85000100: “mA”, PRIO, Owner: 0x1000000, Locks: 1, Key: 00, Conds: 0 (1)',
+                    '    Waiter: ID: 0x1000001',
+                    '   Mutex 0x85000200: “idle”, PRIO, Owner: 00, Locks: 0, Key: 00, Conds: 1',
+                    '  Condition Variables (1)',
+                    '   Cond 0x86000300: “cv”, PRIO, Mutex: 0x85000200, Key: 00 (1)',
+                    '    Waiter: ID: 0x1000002',
+                    '  Light Weight Mutexes (1)',
+                    '   LWMutex 0x95000400: “lwB”, PRIO, Owner: 0x1000001, Locks: 1, Signal: 00, Control: *0x10000 (1)',
+                    '    Waiter: ID: 0x1000000',
+                    '  PPU Threads (3)',
+                    '   PPU 0x1000000: PRIO: 1001, “main_thread”Joiner: detached, Status: SLEEP, State: 0x224[w|s|mem], '
+                    'In func: “_sys_lwmutex_lock” (4.0s)',
+                    '   PPU 0x1000001: PRIO:  500, “worker”Joiner: detached, Status: SLEEP, State: 0x224[w|s|mem], '
+                    'In func: “sys_mutex_lock” (3.5s)',
+                    '   PPU 0x1000002: PRIO:  600, “audio”Joiner: detached, Status: SLEEP, State: 0x224[w|s|mem], '
+                    'In func: “sys_cond_wait” (1.2s)',
+                    '',
+                    '·! 0:00:10.000000 {PPU[0x1000002] Thread (audio) [HLE:0x4000, LR:0x10]} sys: tick()',
+                ]
+            )
+            + '\n',
+            encoding='utf-8',
+        )
+        query('log', 'index', str(log))
+        self.assertIn(
+            '[line 2]: Kernel Explorer dump; kernel (MCP kernel) reads it', query('log', 'summary')['header']['kernel']
+        )
+        event = [r for r in query('timeline', '--type', 'kernel')['results'] if r['type'] == 'kernel']
+        self.assertEqual((len(event), event[0]['line']), (1, 2))
+        self.assertIn(
+            '2 locks held, 3 threads wait on a kernel object; deadlock: main_thread waits on LWMutex 0x95000400',
+            event[0]['summary'],
+        )
+        out = query('kernel')
+        h, rows = out['header'], out['results']
+        self.assertEqual((h['title'], h['line'], h['last_line'], h['note']), ('Toy Game [BLUS00000]', 2, 17, None))
+        self.assertEqual(
+            h['verdict'],
+            [
+                'deadlock: main_thread waits on LWMutex 0x95000400 “lwB” held by worker, '
+                'worker waits on Mutex 0x85000100 “mA” held by main_thread'
+            ],
+        )
+        self.assertEqual([r['thread'] for r in rows], ['main_thread', 'worker', 'audio'])
+        self.assertEqual(
+            rows[1]['waits'],
+            'waits on Mutex 0x85000100 “mA” held by main_thread 0x1000000; holds LWMutex 0x95000400 “lwB”',
+        )
+        self.assertEqual(rows[2]['waits'], 'waits on cond 0x86000300 “cv” (its mutex 0x85000200)')
+        self.assertEqual(rows[0]['call'], 'In func _sys_lwmutex_lock (4 s)')
+        self.assertEqual(len(h['held']), 2)
+        self.assertIn('dump at or before', query('kernel', '--at', '0:05')['header']['note'])
+        with redirect_stdout(io.StringIO()) as text:
+            main(['kernel'])
+        self.assertIn(
+            'Held: Mutex 0x85000100 “mA” by main_thread 0x1000000; waiting: worker 0x1000001', text.getvalue()
+        )
+        self.assertNotIn('a lock inside RPCS3 itself', text.getvalue())
 
     def test_cellaudio_loop_signature_is_main_thread_only_and_shows_ppu_threads(self):
         ppu = 'be8c27615beccf058308e16989545a6357027934'

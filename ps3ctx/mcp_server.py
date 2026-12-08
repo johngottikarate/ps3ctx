@@ -33,6 +33,9 @@ threads still log after a time), calls (every syscall's rate in one interval aga
 timeline around the last activity (types ["raw"] with a thread shows that thread's own log lines), then \
 stuck with the case's stack dump. log_search finds any text in the log's lines (a function, a module, a \
 message) without reading the file.
+- "Is it a deadlock?": when the log has a Kernel Explorer dump (log_summary's kernel= line; RPCS3's Utilities > \
+Kernel Explorer > Log All while the game is frozen), kernel lists every PPU thread's kernel call, the object it \
+waits on and who holds it, and any circle of threads waiting on each other's locks.
 - "Did RPCS3 stop on an error?": log_summary's fatal= line gives each fatal error with its file and function, \
 when RPCS3 stopped emulation, the threads whose state it wrote then (timeline types ["context"]: for \
 the failing thread, the instruction that likely faulted and registers pointing at text), and a part of a split game \
@@ -254,6 +257,20 @@ TOOLS = [
         'after a freeze. Worker pools (SPUW.*, RSX.W*) and threads sharing a name are one row.',
         WINDOW,
         lambda a: ['threads', *window_args(a)],
+    ),
+    Tool(
+        'kernel',
+        'Kernel Explorer dump',
+        'RPCS3\'s Kernel Explorer dump in the log (Utilities > Kernel Explorer > Log All): every PPU thread\'s '
+        'status, the kernel call it is in and for how long, the sync object it waits on (mutex, cond, event queue, '
+        'semaphore) and who holds that object, and any circle of threads each waiting on a lock the next one holds '
+        '(a deadlock among the game\'s locks). With at, the dump at or before that time when the log has several. '
+        'A lock inside RPCS3 itself is not a kernel object: stuck with a stack dump shows those.',
+        {
+            'at': string('Game time; the Kernel Explorer dump at or before it (default: the last one).'),
+            'log_sha1': string('Use this indexed log instead of the current one.'),
+        },
+        lambda a: ['kernel', *window_args(a, ('log_sha1',)), *optional(a, 'at', '--at')],
     ),
     Tool(
         'calls',

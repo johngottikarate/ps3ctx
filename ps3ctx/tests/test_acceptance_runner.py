@@ -34,8 +34,9 @@ class RunnerTests(unittest.TestCase):
             {'in_order': [{'type': 'stop'}, {'type': 'stop'}]},
             {'where': {'type': 'gap'}, 'count': 3},
             {'where': {'type': 'gap'}, 'values': 'seconds', 'equal': [0.5, 0.828]},
+            {'header': {'list.1': {'has': 'second'}}},  # a list item that is not there fails, not stops the run
         ]
-        self.assertEqual(len(evaluate(OUTPUT, expect)), 6)
+        self.assertEqual(len(evaluate(dict(OUTPUT, header={**OUTPUT['header'], 'list': ['first']}), expect)), 7)
 
     def test_threads_shape(self):
         # stuck has no "results"; its rows are "threads" and its header is the whole object.
