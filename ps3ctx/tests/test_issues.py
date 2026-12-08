@@ -11,6 +11,7 @@ import urllib.error
 import urllib.parse
 import zipfile
 
+from ps3ctx import online
 from ps3ctx.index import cache_dir
 from ps3ctx.log_cli import main
 
@@ -51,7 +52,8 @@ class IssueTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name)
-        env = patch.dict(os.environ, LOCALAPPDATA=temp.name)
+        # Network use on, as the user would turn it on; the config file lives in this test's own folder.
+        env = patch.dict(os.environ, LOCALAPPDATA=temp.name, APPDATA=temp.name, PS3CTX_ONLINE='1')
         env.start()
         self.addCleanup(env.stop)
         cache_dir().mkdir()
@@ -295,6 +297,42 @@ class IssueTests(unittest.TestCase):
         with patch('ps3ctx.issues.urllib.request.urlopen', down), redirect_stdout(io.StringIO()):
             with self.assertRaises(SystemExit):
                 main(['issues'])
+
+    def test_network_use_is_off_unless_turned_on(self):
+        calls = []
+
+        def counted(request, timeout):
+            calls.append(request.full_url)
+            raise urllib.error.URLError('no network')
+
+        def refused():
+            with redirect_stdout(io.StringIO()), patch('sys.stderr', io.StringIO()) as err:
+                with self.assertRaises(SystemExit):
+                    main(['issues'])
+            return err.getvalue()
+
+        with patch('ps3ctx.issues.urllib.request.urlopen', counted), patch.object(online, 'forced', False):
+            os.environ['PS3CTX_ONLINE'] = ''
+            said = refused()  # the default: off
+            self.assertIn('skipped: needs --online', said)
+            self.assertIn('https://github.com/RPCS3/rpcs3/issues?q=is%3Aissue+%22Some+Game%22', said)
+            self.assertEqual(calls, [])
+            with redirect_stdout(io.StringIO()):
+                online.main(['on'])  # the kept switch
+            self.assertTrue(online.enabled())
+            os.environ['PS3CTX_ONLINE'] = '0'  # the environment wins over the config file
+            self.assertFalse(online.enabled())
+            self.assertIn('skipped: needs --online', refused())
+            self.assertEqual(calls, [])
+            with redirect_stdout(io.StringIO()):
+                online.main(['off'])
+            os.environ['PS3CTX_ONLINE'] = ''
+            self.assertFalse(online.enabled())
+        with patch('ps3ctx.issues.urllib.request.urlopen', counted), patch.object(online, 'forced', False):
+            with redirect_stdout(io.StringIO()), patch('sys.stderr', io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    main(['issues', '--online'])  # one run
+            self.assertTrue(calls)
 
 
 if __name__ == '__main__':

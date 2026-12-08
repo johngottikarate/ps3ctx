@@ -212,6 +212,11 @@ def main():
     argv = sys.argv[1:]
     from . import log_cli, net_cli, snap_cli
 
+    if argv and argv[0] == 'online':
+        from . import online
+
+        return online.main(argv[1:])
+
     if argv and argv[0] == 'mcp':
         from . import mcp_server
 

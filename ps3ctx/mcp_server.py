@@ -275,7 +275,9 @@ TOOLS = [
         'so a match rests on such evidence, and a mismatch is shown as plainly: a similar description is not a '
         'match, and when no issue shares the log\'s evidence, none matches. It sends only the '
         'game\'s title and serial to GitHub (then the found issues\' numbers, for their comments, and downloads '
-        'the attached logs those name), and keeps the answers for a day and what an attached log showed for good.',
+        'the attached logs those name), and keeps the answers for a day and what an attached log showed for good. '
+        'It needs network use turned on (PS3CTX_ONLINE=1 in this server\'s launch settings, or `ps3ctx online on`); '
+        'when it is off it says "skipped: needs --online" and gives the links to search by hand.',
         {'log_sha1': WINDOW['log_sha1']},
         lambda a: ['issues', *window_args(a, ('log_sha1',))],
     ),
@@ -521,6 +523,8 @@ def open_case(path):
     for p in case['logs']:  # the last log indexed becomes the current one
         steps.append(('log', p, ['log', 'index', str(p)]))
     eboot = sha1(case['eboot']) if case['eboot'] else None
+    if not eboot:  # no EBOOT in this case: another case's EBOOT must not name this game's addresses
+        (cache_dir() / 'current').unlink(missing_ok=True)
     for kind, p, argv in steps:
         text = run_cli(argv, 6)
         report.append(f'{kind} {p.name}:\n  ' + '\n  '.join(text.splitlines()))

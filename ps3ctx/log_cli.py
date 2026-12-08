@@ -549,6 +549,9 @@ def issues_view(db, facts, args, mask):
     title, serial = facts.get('title'), facts.get('serial')
     if not (title or serial):
         raise ValueError('The log names no game (no title or serial), so there is nothing to search for')
+    from . import online
+
+    online.require("Reading RPCS3's issues on GitHub needs the network. Meanwhile: " + known_issues(facts))
     issues, queries, fetched = fetch(title, serial)
     # This log's fatal errors by the function in RPCS3's source that failed: the one fact an attached log can share.
     # A fatal error without a place in RPCS3's source (an access violation) is compared by the guest PC instead.
@@ -996,8 +999,13 @@ def main(argv):
     parser.add_argument('--json', action='store_true')
     parser.add_argument('--full', action='store_true')
     parser.add_argument('--show-ips', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--online', action='store_true', help='allow network calls for this run (issues)')
     args = parser.parse_args(argv[1:])
     args.command = argv[0]
+    if args.online:
+        from . import online
+
+        online.forced = True
     if getattr(args, 'action', None) == 'index' and not args.file:
         parser.error('index requires a log file')
     try:

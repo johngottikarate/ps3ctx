@@ -14,7 +14,8 @@ is given, so earlier results never leak into a check.
 
 A step either runs a CLI command ("run", checked with "expect") or calls an MCP tool
 ("mcp" with "args", or "case" for case_open; checked with "text", strings the answer
-must contain).
+must contain). Network use is on for every step (as PS3CTX_ONLINE=1), except a step marked
+"offline": true, which runs with no switch set (the default).
 """
 
 import argparse
@@ -195,6 +196,7 @@ def main(argv=None):
 
     temp = None
     saved = os.environ.get('LOCALAPPDATA')
+    saved_online = os.environ.get('PS3CTX_ONLINE')
     if args.cache:
         os.environ['LOCALAPPDATA'] = args.cache
     else:
@@ -202,6 +204,11 @@ def main(argv=None):
         os.environ['LOCALAPPDATA'] = temp.name
 
     totals = {'pass': 0, 'fail': 0, 'skip': 0}
+    # The user's own `ps3ctx online on` must not reach the checks: they get a config file of their own.
+    from ps3ctx import online
+
+    config_patch = patch.object(online, 'config_path', lambda: Path(os.environ['LOCALAPPDATA']) / 'config.json')
+    config_patch.start()
     try:
         for check in spec['checks']:
             if args.phase and not check['id'].startswith(f'P{args.phase}.'):
@@ -210,6 +217,10 @@ def main(argv=None):
                 continue
             failures, skipped, seconds = [], None, 0.0
             for step in check['steps']:
+                if step.get('offline'):  # the default: no switch set (no config file in a fresh install)
+                    os.environ.pop('PS3CTX_ONLINE', None)
+                else:
+                    os.environ['PS3CTX_ONLINE'] = '1'
                 if 'mcp' in step:
                     label = 'mcp ' + step['mcp']
                     try:
@@ -252,6 +263,11 @@ def main(argv=None):
                 print(f'PASS  {check["id"]}  {check["title"]}  ({seconds:.1f} s)')
             totals[status] += 1
     finally:
+        config_patch.stop()
+        if saved_online is None:
+            os.environ.pop('PS3CTX_ONLINE', None)
+        else:
+            os.environ['PS3CTX_ONLINE'] = saved_online
         if saved is None:
             os.environ.pop('LOCALAPPDATA', None)
         else:

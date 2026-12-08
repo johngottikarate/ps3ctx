@@ -371,6 +371,9 @@
         {"header": {"queries": ["repo:RPCS3/rpcs3 is:issue in:title \"PROTOTYPE\"", "repo:RPCS3/rpcs3 is:issue BLUS30145"]}},
         {"row": {"number": 19465, "state": "open", "names_serial": true, "body": {"has": "it goes to switch to the cut scene it just goes black and stops responding. Last working build v0.0.42-19938"}, "newest_comments.0.body": {"has": ""}, "attached_logs.0.same_fatal": true}},
         {"header": {"fatal_functions": ["VKGSRender::bind_texture_env"], "same_fatal_in.0": {"prefix": "#19465 ("}, "evidence": {"has": "not on the description alone. Attached logs that end in the same fatal error: #19465 ("}}}, {"where": {"state": "open"}, "in_order": [{"number": 19465}, {"number": 19939}]}]}]},
+    {"id": "P2.31", "title": "no network call unless network use is on: known_issues on the Prototype log says it was skipped and gives the links to search by hand", "steps": [
+      {"run": ["log", "index", "{proto_0408}"], "offline": true},
+      {"mcp": "known_issues", "offline": true, "expect_error": true, "text": ["skipped: needs --online", "PS3CTX_ONLINE=1", "https://github.com/RPCS3/rpcs3/issues?q=is%3Aissue+BLUS30145"]}]},
     {"id": "P2.28", "title": "frames unknown, not zero, when the frame counter only fires in a load burst (Armored Core 4: a 50-second log with one burst of 363, and a 17-minute log of normal play with nine scattered intervals over 30)", "steps": [
       {"run": ["log", "index", "{ac4_0530}"]},
       {"run": ["log", "summary"], "expect": [

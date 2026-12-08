@@ -1,6 +1,6 @@
 """Known RPCS3 issues for a game, from GitHub's public issue search.
 
-The only network calls in ps3ctx. It sends the game's title and serial from the log header, then asks for the
+The only network calls in ps3ctx, made only when network use is on (see online.py). It sends the game's title and serial from the log header, then asks for the
 comments of the open issues it found by their public numbers, and downloads a few RPCS3 logs attached to them to
 read their fatal errors; nothing else (no token, no log content). Answers are kept for a day in the cache folder and
 what an attached log showed is kept for good (attachments do not change), so repeated questions stay offline.
@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 
+from . import online
 from .index import cache_dir
 
 API = 'https://api.github.com'
@@ -61,6 +62,7 @@ def get(path, params):
         stored = json.loads(cached.read_text(encoding='utf-8'))
         if 'data' in stored:  # files from before comments were read hold only the parsed search
             return stored['data'], stored['fetched']
+    online.require("Reading RPCS3's issues on GitHub needs the network.")
     request = urllib.request.Request(url, headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'ps3ctx'})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
@@ -149,6 +151,7 @@ def attached_logs(url):
     if cached.exists():
         return json.loads(cached.read_text(encoding='utf-8'))
     name = urllib.parse.unquote(url.rsplit('/', 1)[-1])
+    online.require('Reading a log attached to an RPCS3 issue needs the network.')
     try:
         request = urllib.request.Request(url, headers={'User-Agent': 'ps3ctx'})
         with urllib.request.urlopen(request, timeout=60) as response:
