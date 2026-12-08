@@ -296,19 +296,23 @@
       {"run": ["quiet", "--from", "6:00"], "expect": [
         {"row": {"type": "usage", "summary": {"has": "sys_tty_write (6.4/s), sys_event_queue_destroy (6.4/s), sys_event_queue_create (6.4/s)"}}}]}]},
 
-    {"id": "P2.22", "title": "a silent hang (Saints Row 2) without raw reads: each thread's longest silence against its final one and its last message, one interval's syscall rates against the one before, a thread's own lines by part of its name", "steps": [
+    {"id": "P2.22", "title": "a silent hang (Saints Row 2) without raw reads: each thread's longest silence against its final one (which marks a stop) and its last message, the headset loop marked as background, one interval's syscall rates against the one before, a thread's own lines by part of its name", "steps": [
       {"run": ["log", "index", "{saints_1631}"]},
       {"run": ["threads"], "expect": [
-        {"row": {"thread": "main_thread", "longest_gap": {"~": 32.092, "tol": 0.01}, "gap_line": 2522, "silent_to_end": {"~": 74.169, "tol": 0.01},
+        {"row": {"thread": "main_thread", "longest_gap": {"~": 32.092, "tol": 0.01}, "gap_line": 2522, "silent_to_end": {"~": 74.169, "tol": 0.01}, "final_silence": "longest",
                  "last_text": {"prefix": "sys_memory_get_user_memory_size(mem_info="}}},
-        {"row": {"thread": "RSX", "longest_gap": {"~": 78.923, "tol": 0.01}, "silent_to_end": {"~": 75.047, "tol": 0.01}}},
+        {"row": {"thread": "RSX", "longest_gap": {"~": 78.923, "tol": 0.01}, "silent_to_end": {"~": 75.047, "tol": 0.01}, "final_silence": "usual"}},
         {"row": {"thread": "multi_voice thread", "silent_to_end": null}}]},
       {"run": ["calls", "--at", "6:21"], "expect": [
         {"where": {"status": "stopped"}, "values": "syscall", "equal": ["_sys_lwcond_signal", "sys_gpio_set", "sys_memory_get_user_memory_size"]},
         {"row": {"syscall": "sys_mutex_lock", "rate": {"~": 511, "tol": 1}, "before": {"~": 511, "tol": 1}, "status": "same pace"}},
         {"row": {"syscall": "sys_event_queue_receive", "rate": {"~": 97, "tol": 1}, "before": {"~": 936, "tol": 1}}}]},
       {"run": ["timeline", "--thread", "multi_voice", "--type", "raw", "--from", "6:00", "--to", "6:00.1"], "expect": [
-        {"row": {"type": "raw", "line": 142143, "summary": {"has": "Detected headset device"}}}]}]},
+        {"row": {"type": "raw", "line": 142143, "summary": {"has": "Detected headset device"}}}]},
+      {"run": ["loops", "--full"], "expect": [
+        {"row": {"type": "loop", "thread": "multi_voice thread", "fields.call": "sys_event_queue_create", "fields.background": true,
+                 "fields.pace_before": {"~": 6.3, "tol": 0.2}, "fields.pace_after": {"~": 6.4, "tol": 0.2},
+                 "summary": {"has": "so it is not what stopped it"}}}]}]},
 
     {"id": "P2.23", "title": "an endless load (Tales of Xillia) without raw reads: free-text search of the log, the first usage list's totals, the controller setup", "steps": [
       {"run": ["log", "index", "{xillia_1817}"]},
@@ -568,7 +572,8 @@
       {"mcp": "log_summary", "text": ["known_issues=Whether this is a known RPCS3 bug for Saints Row 2", "Microphone Type=Null"]}]},
     {"id": "P5.8", "title": "MCP: the Saints Row 2 hang's thread silences, syscall rates around it and a thread's own lines, from the tools alone", "steps": [
       {"mcp": "case_open", "case": {"logs": ["{saints_1631}"]}, "max_seconds": 60, "text": ["current log: saintsrow2-hang-20261207-1631.log"]},
-      {"mcp": "threads", "text": ["main_thread (PPU 0x1000000)", "longest silence 32.1 s from 0:03.778 [line 2522]; then silent 74.2 s to the end", "timeline with --thread NAME --type raw"]},
+      {"mcp": "threads", "text": ["main_thread (PPU 0x1000000)", "longest silence 32.1 s from 0:03.778 [line 2522]; then silent 74.2 s to the end (longer than any silence before it: where this thread stopped)", "then silent 75.0 s to the end (no longer than its silences before it", "timeline with --thread NAME --type raw"]},
+      {"mcp": "loops", "args": {"from": "1:00"}, "text": ["sys_event_queue_create ×2157 (background: 6.3/s for 261 s before the calls stopped at 6:01.0–6:11.0 and 6.4/s after"]},
       {"mcp": "calls", "args": {"at": "6:21"}, "text": ["Syscall rates in the interval 6:11.009–6:21.009", "sys_gpio_set 0.0/s (before 15/s) stopped", "sys_mutex_lock 511/s (before 511/s)"]},
       {"mcp": "timeline", "args": {"thread": "multi_voice", "types": ["raw"], "from": "6:00", "to": "6:00.1"}, "text": ["Detected headset device", "[line 142143]"]}]},
     {"id": "P5.9", "title": "MCP: the Tales of Xillia endless load's text search, first usage list and controller setup, from the tools alone", "steps": [

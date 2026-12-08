@@ -274,6 +274,10 @@ def threads_view(db, args, mask, base):
         # The silence after the last line, when it runs to the end of the log: compare it with longest_gap.
         end = log_end if args.stop is None else min(log_end, args.stop)
         g['silent_to_end'] = round(end - g['last'], 3) if end - g['last'] > END_MARGIN else None
+        # Only a final silence longer than every earlier one marks where a thread stopped; a thread that is
+        # often quiet that long (RSX logs only shader compiles) says nothing by its last line.
+        if g['silent_to_end'] is not None and g['longest_gap'] is not None:
+            g['final_silence'] = 'longest' if g['silent_to_end'] > g['longest_gap'] else 'usual'
     ending = [g['thread'] for g in rows if log_end is not None and g['last'] >= log_end - END_MARGIN]
     if args.json:
         print(
@@ -327,6 +331,13 @@ def threads_view(db, args, mask, base):
             )
         if g['silent_to_end'] is not None:
             quiet += f"; then silent {g['silent_to_end']:.1f} s to the end"
+            if g.get('final_silence') == 'longest':
+                quiet += ' (longer than any silence before it: where this thread stopped)'
+            elif g.get('final_silence') == 'usual':
+                quiet += (
+                    ' (no longer than its silences before it: it is often quiet this long, so its last line '
+                    'does not mark a stop or say what came next)'
+                )
         last_text = f'; last: {clip(g["last_text"], 110)}' if g['last_text'] else ''
         if g['compiler_note']:
             last_text += COMPILER_NOTE

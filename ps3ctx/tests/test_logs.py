@@ -636,6 +636,71 @@ class LogTests(unittest.TestCase):
         self.assertEqual(perf['fields']['pinned'], 2)
         self.assertIn('(2 of 4 cores at 90% or more: 100%, 93.7%)', perf['summary'])
 
+    def test_loop_at_the_same_pace_through_the_stop_is_background_and_final_silence_marks_a_stop(self):
+        main_t = '{PPU[0x1000000] Thread (main_thread) [0x00b34804]} '
+        voice = '{PPU[0x100002a] Thread (multi_voice thread) [0x00b34804]} '
+        late = '{PPU[0x100002b] Thread (late_thread) [0x00b34804]} '
+        slow = '{PPU[0x100002c] Thread (slow_thread) [0x00b34804]} '
+        lines, totals = [], {}
+
+        def at(t):
+            return f'{int(t // 3600)}:{int(t % 3600 // 60):02}:{t % 60:09.6f}'
+
+        for block in range(1, 19):  # usage lists every 10 s to 3:00; the game's calls stop at 1:40-1:50
+            add = {'sys_mutex_lock': 5000}
+            if block <= 11:
+                add.update(sys_gpio_set=300, _sys_lwcond_signal=5000)
+            lines.append(f'·! {at(block * 10)} {{PPU Syscall Usage Thread}} PPU: PPU Syscall Usage Stats:')
+            for name, n in add.items():
+                totals[name] = totals.get(name, 0) + n
+                lines.append(f'\t⁂ {name} [{totals[name]}]')
+        call = 'sys_event_queue_create(equeue_id=*0xd0000000, attr=*0xd0000010, event_queue_key=0x0, size=0x7f)'
+        lines += [f'·! {at(5 + i * 0.5)} {voice}sys_event: {call}' for i in range(350)]  # 0:05 to 3:00, 2/s
+        lines += [f'·! {at(100 + i * 0.5)} {late}sys_event: {call}' for i in range(160)]  # 1:40 to 3:00
+        # 2/s from 0:05, then 0.5/s from 1:45: it slowed when the game stopped, so it may be part of the stop.
+        lines += [f'·! {at(5 + i * 0.5)} {slow}sys_event: {call}' for i in range(200)]
+        lines += [f'·! {at(105 + i * 2)} {slow}sys_event: {call}' for i in range(38)]
+        lines += [
+            f'·! {at(t)} {main_t}sys_timer: sys_timer_usleep(sleep_time=100)' for t in (1, 20, 40, 60, 80, 100, 112)
+        ]
+        groups = []
+        for s in lines:
+            if s.startswith('·'):
+                groups.append([s])
+            else:
+                groups[-1].append(s)
+        lines = ['Current Time: 2026-04-01T12:00:00'] + [
+            s
+            for g in sorted(
+                groups,
+                key=lambda g: sum(float(x) * m for x, m in zip(g[0].split()[1].split(':'), (3600, 60, 1))),
+            )
+            for s in g
+        ]
+        log = self.path / 'background.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        loops = {r['thread']: r for r in query('loops', '--full')['results']}
+        voice_loop = loops['multi_voice thread']
+        self.assertTrue(voice_loop['fields']['background'])
+        self.assertEqual((voice_loop['fields']['pace_before'], voice_loop['fields']['pace_after']), (2, 2))
+        self.assertIn(
+            '(background: 2.0/s for 95 s before the calls stopped at 1:40.0–1:50.0 and 2.0/s after: '
+            'it ran while the game worked, so it is not what stopped it)',
+            voice_loop['summary'],
+        )
+        # Started at the stop: too late to call it background.
+        self.assertNotIn('background', loops['late_thread']['fields'])
+        self.assertNotIn('background', loops['slow_thread']['fields'])
+        rows = {r['thread']: r for r in query('threads')['results']}
+        self.assertEqual(rows['main_thread']['final_silence'], 'longest')  # 68 s after 20 s silences
+        with redirect_stdout(io.StringIO()) as text:
+            main(['threads'])
+        self.assertIn(
+            'then silent 68.0 s to the end (longer than any silence before it: where this thread stopped)',
+            text.getvalue(),
+        )
+
     def test_thread_activity_audio_settings_and_known_issues(self):
         main_t = '{PPU[0x1000000] Thread (main_thread) [0x00b34804]} '
         voice = '{PPU[0x100002a] Thread (multi_voice thread) [0x00b34804]} '
@@ -696,7 +761,9 @@ class LogTests(unittest.TestCase):
         main_row = rows['main_thread']
         self.assertEqual((main_row['longest_gap'], main_row['gap_from'], main_row['gap_line']), (29, 1, 18))
         self.assertEqual(main_row['silent_to_end'], 20)
+        self.assertEqual(main_row['final_silence'], 'usual')  # it was quiet longer (29 s) before
         self.assertIsNone(rows['multi_voice thread']['silent_to_end'])
+        self.assertNotIn('final_silence', rows['multi_voice thread'])
         self.assertEqual(main_row['last_text'], 'sys_timer_usleep(sleep_time=100)')
         # A part of a thread name selects it, as the MCP tools say.
         raw = query('timeline', '--thread', 'multi_voice', '--type', 'raw')['results']

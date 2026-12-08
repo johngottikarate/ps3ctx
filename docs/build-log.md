@@ -207,3 +207,12 @@
 **Jonny** — **Frames up to a fatal error** · 2026-12-08 08:00 -06:00 US Central
 
 **Jonny** — Closes run 22's gap. When the frame counter counts frames for the game, `fatal=` gives the frames per interval up to and through the first fatal error and says the game was rendering until it failed, not stalled, since RSX logs only shader compiles and warnings; a zero interval just before says the picture had stopped first. On Prototype: 364, 574, 416, 293, 214. P2.34 checks it, and its absence on case 8 (frame counter unknown); turning it off fails the check.
+
+
+**Jonny** — **Blind test, case 5, with known issues off** · 2026-12-08 08:00 -06:00 US Central
+
+**Jonny** — Saints Row 2's silent hang in a clean session, network use only for the disc check. Score: 9/10, no raw-log reads. It found the hang at about 6:05, the lwcond and event-queue traffic stopping while mutex, mailbox and sleep calls went on, and called it an RPCS3 emulation bug with the issue search. It lost half a point for advising to unplug the headset "to rule it out", and half for two guesses stated as findings: RSX's last shader compile as a new scene about to be drawn, and a main_thread vs SPURS/RSX sync.
+
+**Jonny** — **Thread silences and background loops say what they mean** · 2026-12-08 08:00 -06:00 US Central
+
+**Jonny** — Closes run 23's gaps. (1) `threads` says of each final silence whether it is longer than any before it (`final_silence: longest`, where the thread stopped) or usual for that thread (its last line marks nothing): on Saints Row 2, main_thread's 74.2 s is its longest, RSX's 75.0 s is not (78.9 s earlier). (2) `loops` marks a loop as background when it ran at least 60 s before the game's calls stopped, at a pace within a quarter after: the headset thread's `sys_event_queue_create` ran 6.3/s for 261 s before and 6.4/s after. Across every saved lab and Blitz log only the Saints Row 2 loop is marked; none of the 20 Blitz logs with a stop is. Cache version 24. P2.22 and P5.8 check both; turning either off fails them.

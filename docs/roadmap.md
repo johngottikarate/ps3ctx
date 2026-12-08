@@ -4,7 +4,12 @@
 
 Case 8's rerun scored 9.5; its half point is closed below. Next: `missing` covers only split-file parts, so look for other strong signs of a damaged game copy without flagging probes. Then: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds.
 
-### Closed in this round (from the case 8 rerun, 9.5/10, no raw-log reads)
+### Closed in this round (from case 5 with known issues off, run 23, 9/10, no raw-log reads)
+
+- **Whether a last line means anything.** `threads` gave each thread's final and longest silences, and the session read RSX's last shader compile as "a new scene was about to be drawn"; RSX had been quiet longer before. Each final silence now says whether it is the longest (where the thread stopped) or usual for that thread (its last line marks nothing).
+- **Background loops.** `loops` gave the headset loop's span, and the session still advised unplugging the headset "to rule it out". A loop that ran 60 s or more before the game's calls stopped, at the same pace after, is now marked as background: it is not what stopped the game.
+
+### Closed before it (from the case 8 rerun, 9.5/10, no raw-log reads)
 
 - **Other split files read fine.** The session said `m710_world.001` was the only `.001` part the game asked for; the game had read `app.001` and `app.002` at boot. The `missing` event now names the later parts of other split files read in the same run, so the game is shown to read split files normally.
 

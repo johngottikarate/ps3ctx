@@ -31,6 +31,9 @@ FRAME_STEADY = 3
 # A hang in the syscall stats: calls that ran at least STOP_RATE per second just before, then not once
 # through the end of the log (at least STOP_AFTER usage intervals).
 STOP_RATE, STOP_AFTER = 1.0, 2
+# A loop running at least BACKGROUND_BEFORE seconds before those calls stopped, at a pace that changes by no more
+# than BACKGROUND_PACE after, is background to the stop.
+BACKGROUND_BEFORE, BACKGROUND_PACE = 60, 0.25
 # RPCS3's own file-system and save-data logging, the same for every game.
 FS_OPEN = re.compile(r"sys_fs_open\(\): fd=(\d+), [^,]+, '([^']*)'.*?Pos/Size: [^(]*\(0x[0-9a-f]+/0x([0-9a-f]+)\)")
 FS_CLOSE = re.compile(
@@ -235,6 +238,7 @@ class Detector:
         self.activity = {}
         self.alphabet = defaultdict(OrderedDict)
         self.runs = defaultdict(dict)
+        self.loop_paces = []  # (start, thread, call, calls per 10 s bucket) for each kept loop
         self.call_counts = defaultdict(Counter)
         self.dns = {}
         self.sockets = {}
@@ -401,10 +405,11 @@ class Detector:
             run = None
         totals = self.call_counts[identity]
         if run is None:
-            run = runs[key] = [row, row, 0, set(), dict(totals), {}]
+            run = runs[key] = [row, row, 0, set(), dict(totals), {}, Counter()]
         totals[key] += 1
         run[1] = row
         run[2] += 1
+        run[6][int(row.gtime // 10)] += 1
         run[3].update(others)
         run[5] = {k: totals[k] - run[4].get(k, 0) for k in run[3] | {key}}
         recent[key] = True
@@ -414,9 +419,10 @@ class Detector:
             self.end_loop(old, runs.pop(old))
 
     def end_loop(self, key, run):
-        start, end, count, vocab, _, counts = run
+        start, end, count, vocab, _, counts, buckets = run
         if count >= 50:
             channel, name, lr = key
+            self.loop_paces.append((start.gtime, start.thread, name, buckets))
             self.emit(
                 'loop',
                 start,
@@ -1089,6 +1095,33 @@ class Detector:
             rose=[n for _, n, _ in sorted(rose, reverse=True)],
         )
 
+    def background_loops(self):
+        """A loop that ran long before the calls stopped for good and kept the same pace after is background:
+        it was there while the game worked, so it is not what stopped it."""
+        stop = self.db.execute("SELECT json_extract(fields,'$.since'),gtime FROM events WHERE type='usage'").fetchone()
+        if not stop:
+            return
+        since, until = stop
+        for start, thread, call, buckets in self.loop_paces:
+            before = [n for b, n in buckets.items() if start + 10 <= b * 10 and b * 10 + 10 <= since]
+            after = [n for b, n in buckets.items() if b * 10 >= until]
+            if since - start < BACKGROUND_BEFORE or len(before) < 3 or len(after) < 3:
+                continue
+            pace, later = sum(before) / len(before) / 10, sum(after) / len(after) / 10
+            if abs(later - pace) > BACKGROUND_PACE * pace:
+                continue
+            note = (
+                f' (background: {pace:.1f}/s for {since - start:.0f} s before the calls stopped at '
+                f'{since // 60:.0f}:{since % 60:04.1f}–{until // 60:.0f}:{until % 60:04.1f} and {later:.1f}/s after: '
+                'it ran while the game worked, so it is not what stopped it)'
+            )
+            self.db.execute(
+                "UPDATE events SET summary=summary||?, fields=json_set(fields,'$.background',json('true'),"
+                "'$.pace_before',?,'$.pace_after',?) WHERE type='loop' AND gtime=? AND thread IS ? "
+                "AND json_extract(fields,'$.call')=?",
+                (note, round(pace, 2), round(later, 2), start, thread, call),
+            )
+
     def match_signatures(self):
         """Known problems recognisable from the log alone ("log" entries in signatures.json).
 
@@ -1272,6 +1305,7 @@ class Detector:
                 + ' (timeline types ["note"])'
             )
         self.syscall_stops()
+        self.background_loops()
         for (channel, _), (row, count, end) in self.warns.items():
             self.emit('warn', row, row.text, channel=channel, count=count, end=end)
         self.match_signatures()
