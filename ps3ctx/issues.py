@@ -184,6 +184,33 @@ def attached_logs(url):
     return found
 
 
+# A build as RPCS3 names it: v0.0.38-18299-abcd1234; the number after the version counts builds.
+BUILD = re.compile(r'v?(\d+\.\d+\.\d+)-(\d+)(?:-([0-9a-f]{6,}))?')
+BUILDS = '/repos/RPCS3/rpcs3-binaries-win/releases/latest'  # the newest Windows build RPCS3 published
+
+
+def build_age(build):
+    """How far this log's RPCS3 build is behind the newest published one: a dict, or None when either is unknown."""
+    mine = BUILD.search(build or '')
+    if not mine:
+        return None
+    release, _ = get(BUILDS, {})
+    newest = next(
+        (m for text in (release.get('name'), release.get('tag_name'), release.get('body')) if (m := BUILD.search(text or ''))),
+        None,
+    )
+    if not newest:
+        return None
+    behind = int(newest[2]) - int(mine[2])
+    published = (release.get('published_at') or '')[:10]
+    return {
+        'build': mine[0],
+        'newest_build': newest[0],
+        'newest_published': published,
+        'builds_behind': max(behind, 0),
+    }
+
+
 def known_issues(title, serial):
     """RPCS3 issues whose title names the game, or that mention its serial: open first, then the ones that name the
     serial (a title word can match other games), newest first. The first open ones carry their newest comments."""

@@ -553,6 +553,23 @@ def issues_view(db, facts, args, mask):
 
     online.require("Reading RPCS3's issues on GitHub needs the network. Meanwhile: " + known_issues(facts))
     issues, queries, fetched = fetch(title, serial)
+    from .issues import build_age
+
+    try:
+        age = build_age(facts.get('build'))
+    except ValueError:
+        age = {
+            'build_note': "The newest RPCS3 build could not be read from GitHub just now, so how far this log's build "
+            'is behind it is unknown.'
+        }
+    if age and 'builds_behind' in age:
+        age['build_note'] = (
+            f"This log's RPCS3 build {age['build']} is {age['builds_behind']} build(s) behind the newest, "
+            f"{age['newest_build']} (published {age['newest_published']}): a bug may already be fixed there, so "
+            'retest on it before reporting.'
+            if age['builds_behind']
+            else f"This log's RPCS3 build {age['build']} is the newest published one."
+        )
     # This log's fatal errors by the function in RPCS3's source that failed: the one fact an attached log can share.
     # A fatal error without a place in RPCS3's source (an access violation) is compared by the guest PC instead.
     mine, mine_pcs = {}, {}
@@ -614,6 +631,8 @@ def issues_view(db, facts, args, mask):
         evidence = None
     if args.json:
         header = {'game': name, 'queries': queries, 'fetched': fetched, 'open': opened, 'closed': len(issues) - opened}
+        if age:
+            header.update(age)
         if mine:
             header.update(fatal_functions=list(mine), same_fatal_in=matched, attached_logs_read=read, evidence=evidence)
         if mine_pcs and not mine:
@@ -624,6 +643,8 @@ def issues_view(db, facts, args, mask):
         f"RPCS3 issues for {name} from GitHub's issue search ({' and '.join(queries)}; read {fetched}): "
         f'{opened} open, {len(issues) - opened} closed. {MATCH_RULE}'
     )
+    if age:
+        print(age['build_note'])
     if evidence:
         print(evidence)
     limit = None if args.full else 15

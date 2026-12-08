@@ -411,10 +411,11 @@
                  "summary": {"prefix": "main_thread's state at its own fatal error: 0x224[w|s|mem]; call stack 0x5e6800 < 0x5e6bac"}}},
         {"row": {"type": "context", "summary": {"has": "the PC RPCS3 gives (0x5e6800) can be the return point of a call with the LLVM recompiler, so this instruction is the likely fault, not a proven one; an address as low as 0x284 is never mapped"}}},
         {"row": {"type": "context", "fields.registers.r31": "0x258", "summary": {"has": "registers pointing at text: r4/r25 -> \"TutorialPauseMenu\""}}}]}]},
-    {"id": "P2.30", "title": "the known RPCS3 issues for the negative control: an access violation compared by its PC, the look-alike attached log shown as another PC, and no match (needs the network)", "steps": [
+    {"id": "P2.30", "title": "the known RPCS3 issues for the negative control: an access violation compared by its PC, the look-alike attached log shown as another PC, no match, and how far its RPCS3 build is behind the newest (needs the network)", "steps": [
       {"run": ["log", "index", "{ac4_0530}"]},
       {"run": ["issues"], "expect": [
         {"header": {"fatal_pcs": ["0x5e6800"], "same_pc_in": [], "evidence": {"has": "None of the"}}},
+        {"header": {"build": "v0.0.44-20691-ee50b804", "newest_build": {"prefix": "0.0."}, "build_note": {"prefix": "This log's RPCS3 build v0.0.44-20691-ee50b804 is "}}},
         {"header": {"evidence": {"has": "a different PC, or a different address read or written, is a different fault"}}},
         {"row": {"number": 19858, "state": "open"}},
         {"row": {"number": 19745, "state": "open"}}]}]},

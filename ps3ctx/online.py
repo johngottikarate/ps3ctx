@@ -20,8 +20,9 @@ OFF = ('0', 'off', 'no', 'false')
 ENDPOINTS = [
     (
         'api.github.com',
-        "`issues` (MCP known_issues): searches RPCS3's public issues for the game's title and serial and reads the "
-        'comments of the issues it found. No token, no log content.',
+        "`issues` (MCP known_issues): searches RPCS3's public issues for the game's title and serial, reads the "
+        "comments of the issues it found, and reads which RPCS3 build is newest (RPCS3's public release list) to say "
+        "how far behind the log's build is. No token, no log content.",
     ),
     (
         'github.com',

@@ -71,11 +71,14 @@ class IssueTests(unittest.TestCase):
         )
         query('log', 'index', str(log))
         self.urls = []
+        self.release = {'name': 'v0.0.39-18400-1a2b3c4d', 'tag_name': 'build-1a2b3c4d', 'published_at': '2026-12-01T10:00:00Z'}
 
     def fake(self, by_query, comments=None):
         def urlopen(request, timeout):
             self.urls.append(request.full_url)
             url = urllib.parse.urlparse(request.full_url)
+            if url.path.endswith('/releases/latest'):
+                return Reply(json.dumps(self.release).encode())
             if url.path.endswith('/comments'):
                 number = int(url.path.split('/')[-2])
                 return Reply(json.dumps((comments or {}).get(number, [])).encode())
@@ -297,6 +300,26 @@ class IssueTests(unittest.TestCase):
         with patch('ps3ctx.issues.urllib.request.urlopen', down), redirect_stdout(io.StringIO()):
             with self.assertRaises(SystemExit):
                 main(['issues'])
+
+    def test_build_age_against_the_newest_build(self):
+        log = self.path / 'built.txt'
+        text = (self.path / 'game.txt').read_text(encoding='utf-8')
+        log.write_text('RPCS3 v0.0.38-18299-abcd1234 Alpha | master\n' + text, encoding='utf-8')
+        query('log', 'index', str(log))
+        replies = {'repo:RPCS3/rpcs3 is:issue in:title "Some Game"': [], 'repo:RPCS3/rpcs3 is:issue BLUS00001': []}
+        with self.fake(replies):
+            header = query('issues')['header']
+        self.assertEqual(header['build'], 'v0.0.38-18299-abcd1234')
+        self.assertEqual((header['newest_build'], header['builds_behind']), ('v0.0.39-18400-1a2b3c4d', 101))
+        self.assertIn('101 build(s) behind the newest, v0.0.39-18400-1a2b3c4d (published 2026-12-01)', header['build_note'])
+        self.assertTrue(any(u.endswith('/repos/RPCS3/rpcs3-binaries-win/releases/latest?') for u in self.urls))
+        self.release = {'name': 'v0.0.38-18299-abcd1234', 'published_at': '2026-11-01T10:00:00Z'}
+        for cached in cache_dir().glob('issues-*.json'):
+            cached.unlink()
+        with self.fake(replies):
+            header = query('issues')['header']
+        self.assertEqual(header['builds_behind'], 0)
+        self.assertIn('is the newest published one', header['build_note'])
 
     def test_network_use_is_off_unless_turned_on(self):
         calls = []
