@@ -759,13 +759,14 @@ class LogTests(unittest.TestCase):
                     'context',
                     9,
                     'main_thread',
-                    'main_thread at the fatal error (RSX): state 0x4[w]; in sys_timer_usleep; call stack 0x815658 < 0x821af0',
+                    "main_thread's state when RSX hit the fatal error: 0x4[w]; in sys_timer_usleep; the log does not say "
+                    'what it waits on, so this alone does not tie it to RSX; call stack 0x815658 < 0x821af0',
                 ),
                 (
                     'context',
                     9,
                     'RSX',
-                    'RSX at the fatal error (RSX): state 0x4[w]; FIFO EXEC=0x2c4114, GET=0x02c417c, PUT=0x02c417c, '
+                    "RSX's state when RSX hit the fatal error: 0x4[w]; FIFO EXEC=0x2c4114, GET=0x02c417c, PUT=0x02c417c, "
                     'REF=0x0000000b; last commands: [002c4104] NV406E semaphore: acquire: 0x3 | '
                     '[002c417c] Texture 0: false, Min/Max LOD: 0/15',
                 ),

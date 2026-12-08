@@ -347,7 +347,7 @@
         {"header": {"game": "Tales of Xillia (BLUS31006)"}},
         {"row": {"number": 12465, "state": "open", "title": {"has": "Tales of Xillia (and 2) crash during first screen when input is detected"}, "body": {"has": "Bandai Namco logo"}}}]}]},
 
-    {"id": "P2.26", "title": "an RSX fatal error (Prototype) without raw reads: the fatal's place in RPCS3's source, the summary's fatal line, the GPU driver and VRAM limit", "steps": [
+    {"id": "P2.26", "title": "an RSX fatal error (Prototype) without raw reads: the fatal's place in RPCS3's source, the summary's fatal line, the GPU driver and VRAM limit, and other threads' states not tied to the error", "steps": [
       {"run": ["log", "index", "{proto_0408}"]},
       {"run": ["log", "summary"], "expect": [
         {"header": {"fatal": {"has": "23:28.739 RSX: Thread terminated due to fatal error: Verification failed (object: 0x0) (in file Emu\\RSX\\VK\\VKDraw.cpp:806[:3], in function 'bool VKGSRender::bind_texture_env(void)') (error=Not enough memory resources"}}},
@@ -357,6 +357,9 @@
       {"run": ["search", "bind_texture_env"], "expect": [
         {"header": {"lines": 1, "distinct": 1}},
         {"row": {"line": 100361, "level": "F", "thread": "RSX", "text": {"has": "VKDraw.cpp:806[:3], in function 'bool VKGSRender::bind_texture_env(void)')"}}}]},
+      {"run": ["timeline", "--type", "context"], "expect": [
+        {"row": {"thread": "main_thread", "line": 99190, "summary": {"has": "main_thread's state when RSX hit the fatal error: 0x224[w|s|mem]; in sys_semaphore_wait; the log does not say what it waits on, so this alone does not tie it to RSX"}}},
+        {"row": {"thread": "RSX", "summary": {"prefix": "RSX's state when RSX hit the fatal error"}}}]},
       {"run": ["timeline", "--type", "frozen"], "expect": [
         {"row": {"line": 100363, "summary": {"has": "0.012 s after a fatal error on RSX: Thread terminated due to fatal error: Verification failed (object: 0x0) (in file Emu\\RSX\\VK\\VKDraw.cpp:806"}}}]}]},
 
@@ -473,7 +476,7 @@
       {"mcp": "log_summary", "text": ["frozen RSX  RPCS3 stopped emulation itself", "[PERFORMANCE WARNING] Invalidated resource pool"]},
       {"mcp": "mem", "text": ["0x727af000 was in shared memory 0x72700000-0x727fffff (1.0 MB) unmapped at 1:48.088 (line 42028) by Loading Thread", "(mapped 1:46.445, line 41987)  [line 110593]"]},
       {"mcp": "mem", "args": {"address": "0x727af000"}, "text": ["shared memory 0x72700000-0x727fffff (1024 KB, mem_id 0x8084a00) removed  [line 42028]",
-                                                                 "RSX at the fatal error (RSX): state 0x4[w]; FIFO EXEC=0x2c4114, GET=0x02c417c"]},
+                                                                 "RSX's state when RSX hit the fatal error: 0x4[w]; FIFO EXEC=0x2c4114, GET=0x02c417c"]},
       {"mcp": "log_summary", "text": ["title=Split/Second", "serial=BLUS30300", "database_config=applied", "Read Color Buffers=true"]},
       {"mcp": "log_summary", "text": ["Invalidated resource pool has exceeded the desired limit", "[line 109415]", "sys_mmapper_allocate_shared_memory ×148", "[lines 30837–31517]", "RPCS3 stopped emulation itself", "[line 110594]"]}]},
     {"id": "P5.6", "title": "MCP: a silent hang in a game other than Blitz from its log alone (Saints Row 2)", "steps": [
@@ -511,7 +514,8 @@
       {"mcp": "case_open", "case": {"logs": ["{proto_0408}"]}, "max_seconds": 120, "text": ["current log: prototype-hang-20261208-0408.log"]},
       {"mcp": "log_summary", "text": ["fatal=23:28.739 RSX: Thread terminated due to fatal error: Verification failed (object: 0x0) (in file Emu\\RSX\\VK\\VKDraw.cpp:806[:3]", "RPCS3 wrote the state of main_thread, RSX at the fatal error",
         "To a player, RPCS3 stopping on a fatal error looks like the picture freezing or going black", "gpu_driver=621.47.0.0"]},
-      {"mcp": "log_search", "args": {"text": "bind_texture_env"}, "text": ["in function 'bool VKGSRender::bind_texture_env(void)') (error=Not enough memory resources are available to process this command. (0x8)) [line 100361]"]}]},
+      {"mcp": "log_search", "args": {"text": "bind_texture_env"}, "text": ["in function 'bool VKGSRender::bind_texture_env(void)') (error=Not enough memory resources are available to process this command. (0x8)) [line 100361]"]},
+      {"mcp": "timeline", "args": {"types": ["context"]}, "text": ["main_thread's state when RSX hit the fatal error", "the log does not say what it waits on, so this alone does not tie it to RSX"]}]},
     {"id": "P5.13", "title": "MCP: known_issues puts the Prototype issue that names the serial first, with its newest comments and attached logs that end in the same fatal error (needs the network)", "steps": [
       {"mcp": "case_open", "case": {"logs": ["{proto_0408}"]}, "max_seconds": 120, "text": ["current log: prototype-hang-20261208-0408.log"]},
       {"mcp": "known_issues", "text": ["in:title \"PROTOTYPE\"", "#19465 open, names BLUS30145", "newest 3 of",

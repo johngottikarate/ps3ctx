@@ -451,9 +451,12 @@ class Detector:
         commands = [(int(m[1], 16), m[2].strip()) for s in text if (m := FIFO_CMD.match(s))]
         label = name.split('] ', 1)[1] if name.startswith(('PPU[', 'SPU[')) and '] ' in name else name
         label = 'RSX' if label == 'rsx::thread' else label
-        parts = [f'{label} at the fatal error ({fatal.thread}): state {state}']
+        parts = [f"{label}'s state when {fatal.thread} hit the fatal error: {state}"]
         if func:
             parts.append(f'in {func}')
+        if label != fatal.thread:
+            # Only the thread that failed is tied to the error; the others are where they happened to be.
+            parts.append(f'the log does not say what it waits on, so this alone does not tie it to {fatal.thread}')
         if stack:
             parts.append('call stack ' + ' < '.join(hex(a) for a in stack[:8]) + (' < ...' if len(stack) > 8 else ''))
         get = None
