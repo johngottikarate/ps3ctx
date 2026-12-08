@@ -10,6 +10,7 @@
     "gpu_0657": {"name": "freeze-20261206-0657-tabout.log", "sha1": "fe14c7c5ce8685ecad30e14a8d22da5eacca7e6a"},
     "split_1528": {"name": "splitsecond-freeze-20261207-1528.log", "sha1": "6af5b7d4bb1cf0e6bef0e4a8df7cb2d9960fd366"},
     "saints_1631": {"name": "saintsrow2-hang-20261207-1631.log", "sha1": "da863355ae5c90051e1d997a9884ac4ea83c1ade"},
+    "xillia_1817": {"name": "talesofxillia-hang-20261207-1817.log", "sha1": "1d31f497d63cac0d7fe5f20941163c7cc2d25741"},
     "prostreet_1518": {"name": "prostreet-nocrash-20261207-1518.log", "sha1": "e6ab435b025268495c7b96d82a1e0d6e33a4a5af"},
     "drain_0646": {"name": "freeze-20261206-0646-racefix.log", "sha1": "499d191d0b3eafef1ffbf4933e2c782bbdde481a"},
     "watchdog_0330": {"name": "freeze-watchdogoff-20261206-0330.log", "sha1": "a7f3c628f11652cf20440fbb2ab87091e8942ea8"},
@@ -306,6 +307,21 @@
       {"run": ["timeline", "--thread", "multi_voice", "--type", "raw", "--from", "6:00", "--to", "6:00.1"], "expect": [
         {"row": {"type": "raw", "line": 142143, "summary": {"has": "Detected headset device"}}}]}]},
 
+    {"id": "P2.23", "title": "an endless load (Tales of Xillia) without raw reads: free-text search of the log, the first usage list's totals, the controller setup", "steps": [
+      {"run": ["log", "index", "{xillia_1817}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"Pads": "Pad 0 XInput (VID 0x54c, PID 0x268); 6 more ports empty (Null)"}}]},
+      {"run": ["search", "cellGameDataCheck"], "expect": [
+        {"header": {"lines": 4, "distinct": 4}},
+        {"row": {"line": 11809, "thread": "main_thread", "text": {"has": "BLUS31006_INSTALL' not found"}}}]},
+      {"run": ["search", "possible deadlock"], "expect": [{"count": 0}]},
+      {"run": ["calls", "--at", "0:40"], "expect": [
+        {"header": {"first_list": {"~": 40.772, "tol": 0.01}}},
+        {"row": {"syscall": "sys_ppu_thread_yield", "status": "first list", "so_far": 35325586}}]},
+      {"run": ["calls", "--from", "0:40", "--to", "1:10"], "expect": [
+        {"row": {"syscall": "sys_ppu_thread_yield", "so_far": 35325586, "first_rate": {"~": 5288325, "tol": 1}}},
+        {"row": {"syscall": "sys_fs_read", "last_rate": 0, "so_far": 1464}}]}]},
+
     {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
       {"run": ["index", "{eboot}"]},
       {"run": ["stuck", "--stacks", "{stacks_1835}", "--log", "{log_1840}", "--eboot", "9498477219171c66212d770895a45399f0672536", "--at", "18:38"],
@@ -430,6 +446,12 @@
       {"mcp": "case_open", "case": {"logs": ["{saints_1631}"]}, "max_seconds": 60, "text": ["current log: saintsrow2-hang-20261207-1631.log"]},
       {"mcp": "threads", "text": ["main_thread (PPU 0x1000000)", "longest silence 32.1 s from 0:03.778 [line 2522]; then silent 74.2 s to the end", "timeline with --thread NAME --type raw"]},
       {"mcp": "calls", "args": {"at": "6:21"}, "text": ["Syscall rates in the interval 6:11.009–6:21.009", "sys_gpio_set 0.0/s (before 15/s) stopped", "sys_mutex_lock 511/s (before 511/s)"]},
-      {"mcp": "timeline", "args": {"thread": "multi_voice", "types": ["raw"], "from": "6:00", "to": "6:00.1"}, "text": ["Detected headset device", "[line 142143]"]}]}
+      {"mcp": "timeline", "args": {"thread": "multi_voice", "types": ["raw"], "from": "6:00", "to": "6:00.1"}, "text": ["Detected headset device", "[line 142143]"]}]},
+    {"id": "P5.9", "title": "MCP: the Tales of Xillia endless load's text search, first usage list and controller setup, from the tools alone", "steps": [
+      {"mcp": "case_open", "case": {"logs": ["{xillia_1817}"]}, "max_seconds": 60, "text": ["current log: talesofxillia-hang-20261207-1817.log"]},
+      {"mcp": "log_summary", "text": ["Pads=Pad 0 XInput (VID 0x54c, PID 0x268); 6 more ports empty (Null)"]},
+      {"mcp": "log_search", "args": {"text": "cellGameDataCheck"}, "text": ["4 log lines contain", "directory '/dev_hdd0/game/BLUS31006_INSTALL' not found [line 11809]"]},
+      {"mcp": "calls", "args": {"at": "0:51"}, "text": ["RPCS3's first usage list is at 0:40.772 [line 13511]", "sys_fs_read 0.0/s (before 584/s) stopped"]},
+      {"mcp": "calls", "args": {"at": "0:40"}, "text": ["sys_ppu_thread_yield 35,325,586 so far"]}]}
   ]
 }

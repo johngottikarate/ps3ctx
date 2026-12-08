@@ -31,7 +31,8 @@ log, packet captures and freeze stack dumps. Start with case_open on a case fold
 waits), threads (each thread's first and last line, its longest silence and its last message; with from, which \
 threads still log after a time), calls (every syscall's rate in one interval against the one before), then \
 timeline around the last activity (types ["raw"] with a thread shows that thread's own log lines), then \
-stuck with the case's stack dump.
+stuck with the case's stack dump. log_search finds any text in the log's lines (a function, a module, a \
+message) without reading the file.
 - "Is it a known bug?": log_summary's known_issues line names the game's RPCS3 issue search, compatibility \
 entry and wiki page. Check them before blaming settings: a freeze an open issue describes is a known RPCS3 bug \
 for that game.
@@ -238,7 +239,8 @@ TOOLS = [
         'Every syscall\'s rate from RPCS3\'s PPU usage lists (about every 10 s). With at, the interval that ends at '
         'or after that time against the interval before it, marking calls that stopped or started; without at, the '
         'average rate over from/to (or the whole log), with the first and last interval\'s rate. Use it before '
-        'and after a hang to see what kept running.',
+        'and after a hang to see what kept running. RPCS3\'s first list holds each call\'s total since the game '
+        'started: at with its time lists those totals, so you can see what ran before the first interval.',
         {
             'at': string('Game time; shows the usage interval ending at or after it.'),
             'from': WINDOW['from'],
@@ -246,6 +248,22 @@ TOOLS = [
             'log_sha1': WINDOW['log_sha1'],
         },
         lambda a: ['calls', *window_args(a, ('from', 'to', 'log_sha1')), *optional(a, 'at', '--at')],
+    ),
+    Tool(
+        'log_search',
+        'Search the log',
+        'Every log line containing a text (case ignored), for example a function, module or message name: '
+        'identical lines from one thread are one row with their count, first and last time and line numbers. '
+        'Use it instead of grep on the log. It searches timestamped lines; settings are in log_summary.',
+        {
+            'text': string('Text to find.'),
+            'from': WINDOW['from'],
+            'to': WINDOW['to'],
+            'thread': WINDOW['thread'],
+            'log_sha1': WINDOW['log_sha1'],
+        },
+        lambda a: ['search', a['text'], *window_args(a, ('from', 'to', 'thread', 'log_sha1'))],
+        required=['text'],
     ),
     Tool(
         'loops',

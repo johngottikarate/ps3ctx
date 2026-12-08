@@ -46,7 +46,11 @@ AUDIO = {
 SECTION = re.compile(r'^(\S[^:]*):\s*$')
 ENTRY = re.compile(r'^\s+([^:]+):\s*(.*)$')
 USAGE_COUNT = re.compile(r'^\s*⁂\s+(\w+)\s+\[(\d+)\]')
-LOG_CACHE_VERSION = 16
+# RPCS3's pad threads list each of the seven ports with its handler; Null means nothing is connected there.
+PAD = re.compile(
+    r"^(?:gui_pad_thread: )?Pad (\d+): device='.*', handler=([^,]+), VID=(0x[0-9a-fA-F]+), PID=(0x[0-9a-fA-F]+)"
+)
+LOG_CACHE_VERSION = 17
 RAW = namedtuple('Raw', 'line gtime level kind tid thread hle lr addr library channel text')
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -144,6 +148,15 @@ def header(line, facts):
             facts.setdefault(setting[1], setting[2].strip())
 
 
+def pads(found):
+    """The controller setup as one header value: connected ports with handler and USB IDs (device names hidden)."""
+    used = [f'Pad {n} {h} (VID {v}, PID {p})' for n, (h, v, p) in sorted(found.items()) if h != 'Null']
+    empty = sum(1 for h, _, _ in found.values() if h == 'Null')
+    if not used:
+        return f'none connected ({empty} ports Null)'
+    return '; '.join(used) + (f'; {empty} more ports empty (Null)' if empty else '')
+
+
 def log_index(path):
     from .log_events import Detector
 
@@ -166,6 +179,7 @@ def log_index(path):
             batch = []
             checked = hashlib.sha1()
             usage = frame_count = None
+            ports = {True: {}, False: {}}  # the emulation pad thread's list, and the GUI's
             first = last = None
             n = 0
             with path.open('rb') as src:
@@ -205,6 +219,8 @@ def log_index(path):
                         or raw.text.startswith('PPU-')
                     ) and (m := re.search(r'\bPPU-([a-fA-F0-9]{40})\b', raw.text)):
                         facts['ppu'] = m[1].lower()
+                    if raw.channel in ('Input', 'GUI') and 'Pad Thread' in raw.thread and (m := PAD.match(raw.text)):
+                        ports[raw.thread == 'Pad Thread'].setdefault(int(m[1]), (m[2], m[3], m[4]))
                     if raw.channel == 'PAT' and (m := PATCH.search(raw.text)):
                         applied = facts.setdefault('patches', [])
                         if m[1] not in applied:
@@ -220,6 +236,8 @@ def log_index(path):
                 raise ValueError('Log changed during indexing. Retry after capture finishes.')
             db.executemany('INSERT INTO raw VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', batch)
             facts.pop('_section', None)
+            if found := ports[True] or ports[False]:
+                facts['Pads'] = pads(found)
             detect.finish(last or 0)
             facts.update(
                 lines=n, first=first, last=last, events=db.execute('SELECT count(*) FROM events').fetchone()[0]

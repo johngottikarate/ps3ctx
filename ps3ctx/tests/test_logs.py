@@ -579,6 +579,66 @@ class LogTests(unittest.TestCase):
             main(['threads', '--from', '0:32'])
         self.assertIn('Silent in this window (logged before it): SPUW.* ×2 last at 0:31.000 [line 19]', text.getvalue())
 
+    def test_log_search_first_usage_list_and_pads(self):
+        main_t = '{PPU[0x1000000] Thread (main_thread) [0x00b34804]} '
+        lines = [
+            'Current Time: 2026-04-01T12:00:00',
+            "·! 0:00:00.100000 {Gui Pad Thread} GUI: gui_pad_thread: Pad 0: device='Pat Doe Pad', handler=XInput, VID=0x54c, PID=0x268, class_type=0x0, class_profile=0x0",
+            "·! 0:00:00.700000 {Pad Thread} Input: Pad 0: device='Pat Doe Pad', handler=DualShock 3, VID=0x54c, PID=0x268, class_type=0x0, class_profile=0x0",
+            "·! 0:00:00.700001 {Pad Thread} Input: Pad 1: device='Null', handler=Null, VID=0x0, PID=0x0, class_type=0x0, class_profile=0x0",
+            "·! 0:00:00.700002 {Pad Thread} Input: Pad 2: device='Null', handler=Null, VID=0x0, PID=0x0, class_type=0x0, class_profile=0x0",
+            '·! 0:00:00.800000 ppu_loader: **** cellGame import: [cellGameDataCheck] (0xdb9819f3) -> 0xa9ff68',
+            f'·W 0:00:05.000000 {main_t}cellGame: cellGameDataCheck(type=3)',
+            f'·W 0:00:06.000000 {main_t}cellGame: cellGameDataCheck(type=3)',
+            f'·E 0:00:07.000000 {main_t}cellGame: cellGameDataCheck(): directory not found',
+            '·! 0:00:20.000000 {PPU Syscall Usage Thread} PPU: PPU Syscall Usage Stats:',
+            '\t⁂ sys_ppu_thread_yield [1000000]',
+            '\t⁂ sys_fs_read [300]',
+            '·! 0:00:30.000000 {PPU Syscall Usage Thread} PPU: PPU Syscall Usage Stats:',
+            '\t⁂ sys_ppu_thread_yield [1500000]',
+            '\t⁂ sys_fs_read [400]',
+            '\t⁂ sys_timer_usleep [90]',
+            '·! 0:00:40.000000 {PPU Syscall Usage Thread} PPU: PPU Syscall Usage Stats:',
+            '\t⁂ sys_ppu_thread_yield [2000000]',
+            '\t⁂ sys_timer_usleep [190]',
+        ]
+        log = self.path / 'search.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        header = query('log', 'summary')['header']
+        # The emulation pad thread's list wins over the GUI's; device names stay hidden.
+        self.assertEqual(header['Pads'], 'Pad 0 DualShock 3 (VID 0x54c, PID 0x268); 2 more ports empty (Null)')
+        self.assertNotIn('Pat Doe', json.dumps(header))
+
+        found = query('search', 'CELLGAMEDATACHECK')
+        self.assertEqual((found['header']['lines'], found['header']['distinct']), (4, 3))
+        rows = found['results']
+        self.assertEqual([r['line'] for r in rows], [6, 7, 9])
+        self.assertEqual((rows[1]['count'], rows[1]['first'], rows[1]['last'], rows[1]['last_line']), (2, 5, 6, 8))
+        self.assertEqual(rows[2]['level'], 'E')
+        self.assertEqual(len(query('search', 'cellGameDataCheck', '--thread', 'main', '--from', '6')['results']), 2)
+        self.assertEqual(query('search', 'Usage Stats:')['header']['lines'], 3)  # channel and text both searched
+
+        # The first usage list: each call's total since the start, and in a window that opens with it.
+        first = {r['syscall']: r for r in query('calls', '--at', '0:10')['results']}
+        self.assertEqual(
+            (first['sys_ppu_thread_yield']['so_far'], first['sys_ppu_thread_yield']['status']), (1000000, 'first list')
+        )
+        later = {r['syscall']: r for r in query('calls', '--at', '0:30')['results']}
+        self.assertEqual(later['sys_timer_usleep']['so_far'], 90)
+        self.assertIsNone(later['sys_timer_usleep']['rate'])
+        window = {r['syscall']: r for r in query('calls')['results']}
+        self.assertEqual(
+            (window['sys_ppu_thread_yield']['so_far'], window['sys_ppu_thread_yield']['so_far_at']), (1000000, 20)
+        )
+        self.assertEqual(window['sys_ppu_thread_yield']['rate'], 50000)
+        self.assertEqual((window['sys_timer_usleep']['so_far_at'], window['sys_timer_usleep']['rate']), (30, 10))
+        with redirect_stdout(io.StringIO()) as out:
+            main(['calls', '--at', '0:30'])
+        text = out.getvalue()
+        self.assertIn("RPCS3's first usage list is at 0:20.000 [line 10]", text)
+        self.assertIn('sys_timer_usleep first listed (90 so far)', text)
+
     def test_header_game_and_settings_and_crash_state_at_a_fatal_error(self):
         main = '{PPU[0x1000000] Thread (main_thread) [0x0061c00c]} '
         rsx = '{RSX [0x02c417c]} '
