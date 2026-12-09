@@ -1306,7 +1306,7 @@ def run(args):
             if not (ending or facts.get('missing_game_files') or facts.get('checks')) and quit_itself:
                 hint += (
                     ' This log shows no fault: no fatal error, no missing game files, none of the checks (damaged '
-                    'dump, license, firmware, caches, saves, hooked tools), and the game quit by itself when the '
+                    'dump, license, firmware, caches, saves, hooked tools, network), and the game quit by itself when the '
                     'player stopped it (ended=), so it was still running then. Known issues help here only with a '
                     'problem the player saw while it ran.'
                 )

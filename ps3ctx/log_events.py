@@ -40,6 +40,7 @@ COMPILES = {
 }
 COMPILE_LATE = 600  # seconds at the end of the log whose compiles are counted apart
 SPU_REBUILD = 1000  # SPU blocks compiled on a boot whose PPU code all came from the cache: a rebuilt SPU cache
+NET_RETRIES = 2  # network-start dialogs with the network off that make a note: the game kept asking
 # RPCS3 could not boot the game: from the command line ("Booting '<path>' with cli argument failed: reason: X")
 # or from its game list ("Boot failed: reason: X, path: <path>"). Only the reason is kept, never the path.
 BOOT_FAILED = re.compile(r"^(?:Booting '.*' with cli argument failed|Boot failed): reason: (.+?)(?:, path: .*)?$")
@@ -289,6 +290,7 @@ class Detector:
         self.notes = {}  # note id -> [row, count, text, kind]
         self.compiled = {channel: Counter() for channel in COMPILES}  # channel -> {whole second: compiles}
         self.ppu_loaded = 0  # PPU code modules loaded from RPCS3's cache
+        self.net_dialog = [None, 0]  # the game's first network-start dialog (asking to connect) and how many
         self.ending = dict.fromkeys(('request', 'no_react', 'exit', 'stopping', 'frozen', 'boot'))  # first row of each
         self.last_save_dir = None  # (row, dirName) of the latest cellSaveData call
         self.ram_high = False
@@ -885,6 +887,9 @@ class Detector:
         for note, kind, pattern, text in NOTE_LINES:
             if pattern.search(msg):
                 self.note(note, kind, row, text)
+        if row.channel == 'cellNetCtl' and msg.startswith('cellNetCtlNetStartDialogLoadAsync('):
+            self.net_dialog[0] = self.net_dialog[0] or row
+            self.net_dialog[1] += 1
         if row.channel == 'PSF' and (bad := PSF_SAVE.search(msg)):
             self.note(
                 'save-param',
@@ -973,6 +978,34 @@ class Detector:
             state[1] += 1
         else:
             self.notes[note] = [row, 1, text, kind]
+
+    def network_off(self):
+        """The game asked the system to connect (its network-start dialog) while RPCS3's network was off."""
+        row, count = self.net_dialog
+        settings = {k.lower(): v for k, v in self.facts.items() if isinstance(v, str)}
+        internet = settings.get('internet enabled') or settings.get('network status')
+        psn = settings.get('psn status')
+        if not row or 'Disconnected' not in (internet, psn):
+            return
+        shown = ', '.join(f'{name} {value}' for name, value in (('Internet enabled:', internet), ('PSN status:', psn)) if value)
+        if count < NET_RETRIES:
+            # Many games offer to connect once (an online menu, a sign-in prompt) and go on offline.
+            self.facts['network'] = (
+                f'the game asked once to connect to the network (PSN), at {stamp(row.gtime)} [line {row.line}], while '
+                f"RPCS3's network is off ({shown}); it did not ask again, so it likely went on offline"
+            )
+            return
+        text = (
+            f'the game asked to connect to the network (PSN) {count} times, first at {stamp(row.gtime)} '
+            f"[line {row.line}], but RPCS3's network is off ({shown}): the game cannot sign in to PSN, so whatever "
+            "needs it stops there (Configuration > Network turns the network and RPCN, RPCS3's PSN server, on; "
+            'servers the game needs that RPCN does not provide may be gone)'
+        )
+        self.facts['network'] = (
+            f"the game asked {count} times to connect to the network (PSN) while RPCS3's network is off ({shown}); "
+            'see checks='
+        )
+        self.notes['network-off'] = [row, 1, text, 'network']
 
     def fatal_notes(self, row):
         """Causes a fatal error's own text names (a hooked tool, an empty cache file, a bad PARAM.SFO)."""
@@ -1511,6 +1544,7 @@ class Detector:
         self.compiles(last)
         self.ended(last)
         self.missing_parts()
+        self.network_off()
         for note, (row, count, text, kind) in self.notes.items():
             self.emit('note', row, f'{kind}: {text}' + (f' (x{count})' if count > 1 else ''), id=note, cause=kind, count=count)
         if self.notes:

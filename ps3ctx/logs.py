@@ -29,7 +29,8 @@ SETTINGS = re.compile(
     r'|Read Depth Buffer|Handle RSX Memory Tiling|Strict Rendering Mode|Strict Texture Flushing|Multithreaded RSX'
     r'|Force CPU Blit|Disable Blit Engine Upscaling|Asynchronous Texture Streaming|Disable ZCull Occlusion Queries'
     r'|Accurate SPU DMA|Accurate RSX reservation access|Accurate Cache Line Stores|RSX FIFO Fetch Accuracy'
-    r'|SPU Block Size|SPU XFloat Accuracy|Preferred SPU Threads|VRAM allocation limit \(MB\)):\s*(.+)$'
+    r'|SPU Block Size|SPU XFloat Accuracy|Preferred SPU Threads|VRAM allocation limit \(MB\)'
+    r'|Internet enabled|Network [Ss]tatus|PSN [Ss]tatus):\s*(.+)$'
 )
 # RPCS3 writes where a fatal error happened (source file, function, the OS's last error code) on the line after it,
 # without a log prefix. CI builds name the file by its full build path: keep the part from the source tree on.
@@ -55,7 +56,7 @@ USAGE_COUNT = re.compile(r'^\s*⁂\s+(\w+)\s+\[(\d+)\]')
 PAD = re.compile(
     r"^(?:gui_pad_thread: )?Pad (\d+): device='.*', handler=([^,]+), VID=(0x[0-9a-fA-F]+), PID=(0x[0-9a-fA-F]+)"
 )
-LOG_CACHE_VERSION = 35
+LOG_CACHE_VERSION = 38
 RAW = namedtuple('Raw', 'line gtime level kind tid thread hle lr addr library channel text')
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);

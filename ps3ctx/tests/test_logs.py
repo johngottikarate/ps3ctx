@@ -378,6 +378,42 @@ class LogTests(unittest.TestCase):
         )
         self.assertNotIn('C:/RPCS3', header['checks'])
 
+    def test_game_asks_to_go_online_with_the_network_off(self):
+        ask = (
+            '·W 0:00:{:02}.000000 {{PPU[0x1000000] Thread (main_thread) [HLE:0x10, LR:0x20]}} cellNetCtl: '
+            'cellNetCtlNetStartDialogLoadAsync(param=*0xd0017f24)'
+        )
+        for asks, state, noted in ((3, 'Disconnected', True), (1, 'Disconnected', False), (3, 'Connected', False)):
+            with self.subTest(asks=asks, state=state):
+                lines = [
+                    'Current Time: 2026-04-01T12:00:00',
+                    'Net:',
+                    f'  Internet enabled: {state}',
+                    f'  PSN status: {state}',
+                    '·! 0:00:00.400000 SYS: Title: Some Game',
+                    *(ask.format(10 + n) for n in range(asks)),
+                    '·! 0:00:30.000000 {Performance Sensor} PERF: sample',
+                ]
+                log = self.path / f'net{asks}{state}.txt'
+                log.write_text('\n'.join(lines), encoding='utf-8')
+                query('log', 'index', str(log))
+                header = query('log', 'summary')['header']
+                if noted:
+                    self.assertTrue(
+                        header['checks'].startswith(
+                            "network: the game asked to connect to the network (PSN) 3 times, first at 0:10.000 [line 6], "
+                            "but RPCS3's network is off (Internet enabled: Disconnected, PSN status: Disconnected)"
+                        ),
+                        header.get('checks'),
+                    )
+                    self.assertNotIn('This log shows no fault', header['known_issues'])
+                elif state == 'Connected':
+                    self.assertNotIn('checks', header)
+                    self.assertNotIn('network', header)
+                else:
+                    self.assertNotIn('checks', header)
+                    self.assertTrue(header['network'].startswith('the game asked once to connect'), header.get('network'))
+
     def test_bursty_thread_silent_through_end(self):
         log = self.path / 'quiet.txt'
         lines = []

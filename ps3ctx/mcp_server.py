@@ -42,8 +42,9 @@ when RPCS3 stopped emulation, the threads whose state it wrote then (timeline ty
 the failing thread, the instruction that likely faulted and registers pointing at text), and a part of a split game \
 file the game could not find just before (timeline types ["missing"]: an incomplete game copy). Its checks= \
 line names causes outside RPCS3's code that the log shows (a damaged dump, a missing license or firmware, a \
-corrupted cache or save, a screen recorder's hook in the crash, RPCS3 in a problem folder; timeline types ["note"]), \
-and install= says whether RPCS3's folder is a problem.
+corrupted cache or save, a screen recorder's hook in the crash, the game asking again and again to go online \
+while RPCS3's network is off, RPCS3 in a problem folder; timeline types ["note"]), install= says whether RPCS3's \
+folder is a problem, and network= says when the game asked to connect to PSN with RPCS3's network off.
 - "Is the dump complete?": disc_files checks every disc path the game could not find against the disc's own \
 file list (its IRD file): a file the disc has but the dump lacks is an incomplete dump; one the disc lacks too is \
 the game probing for an optional file. It also compares the size of every disc file the game opened with the \
