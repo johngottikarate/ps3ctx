@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Regenerate nids.json from a clean, pinned RPCS3 source checkout."""
 
 import argparse

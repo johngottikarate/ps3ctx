@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """The local acceptance runner's matching rules, on made-up output."""
 
 import unittest

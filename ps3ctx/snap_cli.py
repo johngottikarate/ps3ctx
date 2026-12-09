@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Commands for inspecting captured RPCS3 freeze snapshots."""
 
 import argparse

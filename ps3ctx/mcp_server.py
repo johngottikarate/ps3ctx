@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """MCP server for ps3ctx: the same questions as the CLI, over stdio, with no extra dependencies.
 
 Start it with `python -m ps3ctx mcp`. Each tool runs the matching CLI command in-process and

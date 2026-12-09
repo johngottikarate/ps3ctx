@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Streaming readers for classic pcap and pcapng transport records."""
 
 from collections import namedtuple

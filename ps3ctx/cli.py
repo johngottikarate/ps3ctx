@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Query a cached PS3 executable. Addresses use hexadecimal notation."""
 
 import argparse

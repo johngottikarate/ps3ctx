@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Stream RPCS3 logs into private, content-addressed timeline databases."""
 
 from collections import namedtuple

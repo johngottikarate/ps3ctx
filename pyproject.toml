@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ps3ctx"
+dynamic = ["version"]
+description = "Short, sourced answers about a PS3 game run in RPCS3: its log, EBOOT, freeze stack dumps and packet captures, for people and AI assistants (MCP)."
+readme = "README.md"
+license = "GPL-2.0-only"
+license-files = ["LICENSE", "ps3ctx/RPCS3-LICENSE.txt"]
+authors = [{ name = "Jonny" }]
+requires-python = ">=3.10"
+dependencies = ["capstone>=5,<6"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Software Development :: Debuggers",
+    "Topic :: System :: Emulators",
+]
+
+[project.scripts]
+ps3ctx = "ps3ctx.cli:main"
+
+[tool.setuptools]
+packages = ["ps3ctx"]
+
+[tool.setuptools.dynamic]
+version = { attr = "ps3ctx.__version__" }
+
+[tool.setuptools.package-data]
+ps3ctx = ["*.json", "*.txt"]

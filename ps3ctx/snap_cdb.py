@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Parse saved cdb stacks and capture read-only stacks for RPCS3."""
 
 from datetime import datetime

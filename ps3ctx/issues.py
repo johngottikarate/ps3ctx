@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Known RPCS3 issues for a game, from GitHub's public issue search.
 
 The only network calls in ps3ctx, made only when network use is on (see online.py). It sends the game's title and serial from the log header, then asks for the

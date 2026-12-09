@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Re-run the real-file acceptance checks in one command (local only).
 
 The expected values live in acceptance_expected.json next to this file. They are

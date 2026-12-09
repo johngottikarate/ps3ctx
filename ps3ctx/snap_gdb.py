@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Read PPU registers through the localhost RPCS3 GDB stub."""
 
 import ipaddress

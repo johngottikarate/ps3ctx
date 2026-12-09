@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Build and query a derived SQLite index of a big-endian PPU executable."""
 
 from bisect import bisect_right

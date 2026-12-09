@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Instruction decoding and annotation for file-backed regions."""
 
 import struct

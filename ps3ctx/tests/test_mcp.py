@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """The MCP server: protocol handling, tool calls and a case folder, on synthetic files."""
 
 import json

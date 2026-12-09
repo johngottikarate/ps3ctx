@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Synthetic transport captures. Addresses and payloads are fixture values."""
 
 from contextlib import closing, redirect_stdout

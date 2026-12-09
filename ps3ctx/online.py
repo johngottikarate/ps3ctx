@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Whether ps3ctx may use the network. It is off unless the user turns it on.
 
 Off by default, ps3ctx makes no network calls at all. Three switches turn it on:

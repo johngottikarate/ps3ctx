@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Inspect a decrypted or unpacked ELF or PE executable. Requires capstone 5.x."""
 
 import hashlib

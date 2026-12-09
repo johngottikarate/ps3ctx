@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Timeline selection, image annotations, and privacy-aware rendering."""
 
 import argparse

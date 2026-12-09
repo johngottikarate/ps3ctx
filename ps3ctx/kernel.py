@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """RPCS3's Kernel Explorer dump: the emulated kernel's threads and sync objects at one moment.
 
 In RPCS3, Utilities > Kernel Explorer > Log All writes the whole tree to the log as one SYS message: a line

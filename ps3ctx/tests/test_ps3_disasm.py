@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Run with python -m unittest discover -s ps3ctx/tests -p test_ps3_disasm.py."""
 
 import io

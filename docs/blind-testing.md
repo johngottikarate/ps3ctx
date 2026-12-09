@@ -27,7 +27,7 @@ Twenty-seven runs over eight cases (one more, run 21, was not blind and is not c
 
 ## What the scores do not show
 
-- Each case is one log from one PC. Four of the seven cases are games other than Blitz, and only Blitz has labels and patch notes.
+- Each case is one log from one PC. Five of the eight cases are games other than Blitz, and only Blitz has labels and patch notes.
 - Cases 1 to 7 each had a matching known issue, so a run that linked any failure to an open issue scored well. Case 8 is the negative control: its first run found the crash, passed over the missing file among the game's probe lookups, left the look-alike #19858 as "possibly" and scored 3. It also saved its conclusions to Claude's memory for the blind folder, which later runs there would have read; the memory is now checked and cleared after every run. With the fixes, the rerun led with the missing file and the game copy, said no issue matches (by PC and by symptom) and scored 9.5, with no raw-log reads; it lost half a point for calling `m710_world.001` the only `.001` part the game asked for. With known issues off, the third run found the same crash and missing part, checked that only `app` and `m710_world` get a `.001` lookup, put the game copy first and matched no issue, for 9.5/10 with no raw-log reads. It lost half a point for saying the disc check needed network use that was off: the check was on, and no tool had said so.
 - The grader built the tool. Keys are sealed first to keep that honest, but they are still one person's view of a correct answer.
 - Score changes between runs of the same case are partly session-to-session variation.

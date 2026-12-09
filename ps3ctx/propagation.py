@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Conservative basic-block propagation of PPU address constants."""
 
 import struct

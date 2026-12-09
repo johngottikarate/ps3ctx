@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 from contextlib import redirect_stderr, redirect_stdout, closing
 import io
 import json

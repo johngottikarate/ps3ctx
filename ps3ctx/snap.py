@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Snapshot classification, joins and private persistence."""
 
 from collections import Counter

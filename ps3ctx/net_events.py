@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Index transport metadata and derive packet-flow events without saving payloads."""
 
 from collections import Counter, defaultdict, deque, namedtuple

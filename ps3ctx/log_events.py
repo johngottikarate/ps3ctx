@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Stateful detectors. Each derived row retains the source line for verification."""
 
 from collections import Counter, defaultdict, deque, OrderedDict

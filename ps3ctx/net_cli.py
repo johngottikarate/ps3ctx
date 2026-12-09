@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Packet-capture CLI and capture-to-log timeline integration."""
 
 import argparse

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """End-to-end index tests with generated, file-backed PPU and SPU images."""
 
 from contextlib import redirect_stdout

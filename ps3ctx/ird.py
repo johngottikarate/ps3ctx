@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Which game files a disc really has, from its IRD file, to tell an incomplete dump from a game probing for files.
 
 An IRD file describes a PS3 disc: among other things, the disc's file system header, which lists every file and
