@@ -20,6 +20,10 @@
     "ac4_truncated": {"name": "armoredcore4-truncated-app001-20261208.log", "sha1": "0dd46b5cfa1547830e136bb5e626ce22baf9ff2f"},
     "ac4_changed_dump": {"name": "se_menu.mwb", "sha1": "3f5061981fd3a1c9dbe43a5175a7d8d9014efc7b", "up": 4},
     "fifa_smooth": {"name": "fifa15-smooth-20261209.log", "sha1": "42cd05e303a00ca2bdc6780ef61282d9b2410222"},
+    "fifa_nofirmware": {"name": "fifa15-nofirmware-20261209.log", "sha1": "14d17c61540751cd3d5f57dbdde29dc947c48d4e"},
+    "fifa_ppu_obj": {"name": "fifa15-emptied-ppu-obj-20261209.log", "sha1": "d2beae31ce610d07a1ede9eb7627f9a422e609d5"},
+    "fifa_spu_cache": {"name": "fifa15-emptied-spu-cache-20261209.log", "sha1": "83eeb48490d6df0195bcbeacc88b187193dd38df"},
+    "fifa_bad_save": {"name": "fifa15-corrupt-save-20261209.log", "sha1": "215002c92cfcc59b472d09792a4f47ec9219def0"},
     "drain_0646": {"name": "freeze-20261206-0646-racefix.log", "sha1": "499d191d0b3eafef1ffbf4933e2c782bbdde481a"},
     "watchdog_0330": {"name": "freeze-watchdogoff-20261206-0330.log", "sha1": "a7f3c628f11652cf20440fbb2ab87091e8942ea8"},
     "join_freeze": {"name": "join-freeze-20261206-210519.log", "sha1": "50d32376326b35c39facac37dc1d06adbd8c3cd8"},
@@ -560,6 +564,29 @@
       {"run": ["log", "index", "{ac4_truncated}"]},
       {"run": ["log", "summary"], "expect": [
         {"header": {"ended": {"prefix": "RPCS3 stopped emulation itself at 0:07.677 [line 24535]"}}}]}]},
+
+    {"id": "P2.40", "title": "planted errors on a throwaway RPCS3 copy (FIFA 15): the firmware folder hidden (the game never starts; checks= names the firmware), one PPU cache module and then the SPU cache emptied (RPCS3 rebuilds them with no error; compiles= says what was rebuilt), and the save's PARAM.SFO scrambled (the game reports a failed load and plays on; checks= names the save, and known_issues does not call the log fault-free)", "steps": [
+      {"run": ["log", "index", "{fifa_nofirmware}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"checks": {"prefix": "firmware: the PS3 firmware is missing or corrupted"},
+                    "ended": "the game never started: RPCS3 could not boot it (Firmware is missing) at 0:02.545 [line 6208]"}}]},
+      {"run": ["timeline", "--type", "note"], "expect": [
+        {"row": {"line": 5603, "summary": {"prefix": "firmware: "}}}]},
+      {"run": ["log", "index", "{fifa_ppu_obj}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"compiles": {"prefix": "PPU code modules: 1 compiled 0:06–0:07, 320 loaded from RPCS3's cache. RPCS3 compiles"},
+                    "known_issues": {"has": "This log shows no fault"}}}]},
+      {"run": ["log", "index", "{fifa_spu_cache}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"compiles": {"has": "Every PPU module came from the cache: not a first boot. Yet 20,958 SPU blocks were compiled: RPCS3's SPU cache for the game (spu-*.dat in its cache folder) was missing or empty and RPCS3 rebuilt it"}}}]},
+      {"run": ["log", "index", "{fifa_bad_save}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"checks": {"prefix": "save data: the save BLUS314430000 could not be read (its PARAM.SFO: File is not of PSF format): that save is corrupted"},
+                    "known_issues": {"lacks": "This log shows no fault"},
+                    "compiles": {"lacks": "Yet "}}}]},
+      {"run": ["timeline", "--type", "note"], "expect": [
+        {"row": {"line": 86160, "summary": {"prefix": "save data: the save BLUS314430000"}}},
+        {"count": 1}]}]},
 
     {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
       {"run": ["index", "{eboot}"]},

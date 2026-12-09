@@ -94,8 +94,8 @@ Add `PS3CTX_ONLINE = "1"` to that `env` to turn the known-issues lookup on.
 
 ## How it was tested
 
-- **73 synthetic tests**: `python -m unittest discover -s ps3ctx/tests`.
-- **71 real-file acceptance checks** on Blitz, Split/Second, Saints Row 2, Tales of Xillia, Prototype, Need for Speed: ProStreet, Armored Core 4 and FIFA 15 logs, an EBOOT, cdb dumps and captures: `python -m ps3ctx.tests.acceptance_local`. Only names, SHA-1s, counts and times are committed; the files stay on the machine that made them, so the checks skip what you do not have. Each new feature is checked by turning it off and watching its check fail.
+- **74 synthetic tests**: `python -m unittest discover -s ps3ctx/tests`.
+- **72 real-file acceptance checks** on Blitz, Split/Second, Saints Row 2, Tales of Xillia, Prototype, Need for Speed: ProStreet, Armored Core 4 and FIFA 15 logs, an EBOOT, cdb dumps and captures: `python -m ps3ctx.tests.acceptance_local`. Only names, SHA-1s, counts and times are committed; the files stay on the machine that made them, so the checks skip what you do not have. Each new feature is checked by turning it off and watching its check fail.
 - **Blind tests**: a fresh AI session gets only a case folder and the MCP server, and its diagnosis is graded against a key sealed before the run. Every raw-log read it needed became a feature. Nine cases, twenty-eight runs, 3 to 10 out of 10 (the 3 was the first run of case 8, a negative control whose cause, a missing game file, the tool could not yet tell from probes). Case 9, a new game (FIFA 15) whose run had nothing wrong, scored 10 on its first run. Every case has since been rerun with the known-issue lookup off, so a run has to find the cause from the log: 7.5 to 10. See [blind testing](docs/blind-testing.md).
 
 ## Docs

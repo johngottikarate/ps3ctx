@@ -39,6 +39,10 @@ COMPILES = {
     'RSX': (re.compile(r'^Program compiled successfully'), 'shaders'),
 }
 COMPILE_LATE = 600  # seconds at the end of the log whose compiles are counted apart
+SPU_REBUILD = 1000  # SPU blocks compiled on a boot whose PPU code all came from the cache: a rebuilt SPU cache
+# RPCS3 could not boot the game: from the command line ("Booting '<path>' with cli argument failed: reason: X")
+# or from its game list ("Boot failed: reason: X, path: <path>"). Only the reason is kept, never the path.
+BOOT_FAILED = re.compile(r"^(?:Booting '.*' with cli argument failed|Boot failed): reason: (.+?)(?:, path: .*)?$")
 PPU_LOADED = re.compile(r'^LLVM: Loaded module')  # a PPU code module taken from RPCS3's cache, not compiled
 # RPCS3's compiler worker pools (PPUW.1.3, SPUW.4, RSX.W11, and SPU Worker 2, which precompiles SPU code): they
 # log only while compiling, so their silence means there was nothing left to compile, not a stall.
@@ -173,6 +177,9 @@ NOTE_LINES = [
         'RPCS3 could not write trophy or save files under dev_hdd0: they may be corrupted',
     ),
 ]
+# A save whose PARAM.SFO RPCS3 could not read (PSF channel); the game survives it and reports the save as
+# failed to load. Only the save's directory name is kept, never the path.
+PSF_SAVE = re.compile(r"Error loading PSF '[^']*/savedata/([^/']+)/PARAM\.SFO': (.+?)(?:\s*\(in file .*)?$")
 # Fatal errors whose text names the cause: (id, kind, test on the text and the failing thread, what it means)
 NOTE_FATALS = [
     (
@@ -282,7 +289,7 @@ class Detector:
         self.notes = {}  # note id -> [row, count, text, kind]
         self.compiled = {channel: Counter() for channel in COMPILES}  # channel -> {whole second: compiles}
         self.ppu_loaded = 0  # PPU code modules loaded from RPCS3's cache
-        self.ending = dict.fromkeys(('request', 'no_react', 'exit', 'stopping', 'frozen'))  # first row of each
+        self.ending = dict.fromkeys(('request', 'no_react', 'exit', 'stopping', 'frozen', 'boot'))  # first row of each
         self.last_save_dir = None  # (row, dirName) of the latest cellSaveData call
         self.ram_high = False
         self.sample = None
@@ -878,6 +885,15 @@ class Detector:
         for note, kind, pattern, text in NOTE_LINES:
             if pattern.search(msg):
                 self.note(note, kind, row, text)
+        if row.channel == 'PSF' and (bad := PSF_SAVE.search(msg)):
+            self.note(
+                'save-param',
+                'save data',
+                row,
+                f"the save {bad[1]} could not be read (its PARAM.SFO: {bad[2]}): that save is corrupted, and the "
+                'game reports it failed to load or goes on without it (back it up, then delete it in RPCS3\'s Save '
+                'Data Manager)',
+            )
         if (install := INSTALL.search(msg)) and 'install' not in self.facts:
             self.install(row, install[1])
         if row.channel == 'cellSaveData' and (save := SAVE.match(msg)):
@@ -1053,7 +1069,9 @@ class Detector:
 
     def track_ending(self, row, msg, low):
         """The lines that say how emulation ended: the player's stop, the game's own exit, RPCS3 freezing it."""
-        if row.channel == 'SYS' and msg.startswith('Requesting game to exit'):
+        if BOOT_FAILED.match(msg):
+            kind = 'boot'
+        elif row.channel == 'SYS' and msg.startswith('Requesting game to exit'):
             kind = 'request'
         elif 'did not react to the exit request' in low:
             kind = 'no_react'
@@ -1072,7 +1090,12 @@ class Detector:
         """How the run ended, so a run that ended normally is not read as a freeze, and the reverse."""
         e = self.ending
         at = lambda row: f'{stamp(row.gtime)} [line {row.line}]'  # noqa: E731
-        if e['frozen']:
+        if e['boot']:
+            text = (
+                f'the game never started: RPCS3 could not boot it ({BOOT_FAILED.match(e["boot"].text)[1]}) at '
+                f'{at(e["boot"])}'
+            )
+        elif e['frozen']:
             text = f'RPCS3 stopped emulation itself at {at(e["frozen"])} (fatal= gives the error before it)'
         elif e['request'] and e['exit'] and e['exit'].gtime >= e['request'].gtime:
             status = re.search(r'status=(0x[0-9a-fA-F]+|-?\d+)', e['exit'].text)
@@ -1132,6 +1155,13 @@ class Detector:
             )
         elif loaded and not ppu:
             boot = ' Every PPU module came from the cache: not a first boot.'
+            spu = sum(self.compiled['SPU'].values())
+            if spu >= SPU_REBUILD:
+                boot += (
+                    f" Yet {spu:,} SPU blocks were compiled: RPCS3's SPU cache for the game (spu-*.dat in its cache "
+                    'folder) was missing or empty and RPCS3 rebuilt it, or the game ran much SPU code it had not run '
+                    'before.'
+                )
         else:
             boot = ''
         if len(parts) == 1 and not ppu:

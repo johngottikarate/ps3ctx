@@ -354,6 +354,30 @@ class LogTests(unittest.TestCase):
                     gpu = query('timeline', '--type', 'gpu')['results'][0]['summary']
                     self.assertTrue(gpu.endswith('(while RPCS3 was stopping emulation: it waits for each thread to end)'))
 
+    def test_boot_failure_and_an_unreadable_save(self):
+        lines = [
+            'Current Time: 2026-04-01T12:00:00',
+            '·! 0:00:00.400000 SYS: Title: Some Game',
+            "·E 0:00:02.000000 {PPU[0x100002d] Thread (auto_load_thread) [HLE:0x10]} PSF: Error loading PSF "
+            "'C:/RPCS3/dev_hdd0/home/00000001/savedata/BLUS00000SAVE/PARAM.SFO': File is not of PSF format",
+            "(in file D:\\a\\rpcs3\\rpcs3\\rpcs3\\Loader\\PSF.cpp:205[:3], in function 'psf::load')",
+            "·E 0:00:03.000000 SYS: Booting 'C:/games/Some Game.iso' with cli argument failed: reason: Firmware is missing",
+            '·! 0:00:30.000000 {Performance Sensor} PERF: sample',
+        ]
+        log = self.path / 'boot.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        header = query('log', 'summary')['header']
+        self.assertEqual(header['ended'], 'the game never started: RPCS3 could not boot it (Firmware is missing) at 0:03.000 [line 5]')
+        self.assertTrue(
+            header['checks'].startswith(
+                'save data: the save BLUS00000SAVE could not be read (its PARAM.SFO: File is not of PSF format): that '
+                'save is corrupted'
+            ),
+            header['checks'],
+        )
+        self.assertNotIn('C:/RPCS3', header['checks'])
+
     def test_bursty_thread_silent_through_end(self):
         log = self.path / 'quiet.txt'
         lines = []

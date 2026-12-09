@@ -12,7 +12,16 @@ on 2026-12-08, and 0.9.0 is on GitHub as a pre-release.
 
 Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has no real dump with a deadlock among the game's locks yet; when a game freezes that way, its Log All dump becomes a check.
 
-### Closed in this round (from case 9, run 29, 10/10, no raw-log reads)
+### Closed in this round (planted errors on a throwaway RPCS3 copy)
+
+On Jonny's OK, errors were planted on a copy of the clean RPCS3 made for it (the real copies untouched), with FIFA 15, to give the offline checks real logs.
+
+- **A game that never starts.** With the firmware folder hidden, `checks=` named the firmware, but `ended=` only said RPCS3 stopped emulation. It now says the game never started and gives RPCS3's reason.
+- **A save the game survives.** With the save's `PARAM.SFO` scrambled, FIFA said "Personal Settings 1 failed to load" and played on; the save check only looked at fatal errors, so nothing was noted and `known_issues` called the log fault-free. A save whose `PARAM.SFO` RPCS3 cannot read is now a `note` naming the save.
+- **A rebuilt SPU cache.** With the SPU cache emptied, `compiles=` said "not a first boot" beside 20,958 SPU blocks compiled. It now says the SPU cache was missing or empty and rebuilt, or the game ran much new SPU code.
+- **Empty cache files do not crash.** An emptied PPU module or SPU cache is rebuilt with no error on 20691, so the "file is null" note cannot be planted that way; it stays covered by a synthetic test.
+
+### Closed before it (from case 9, run 29, 10/10, no raw-log reads)
 
 - **A first boot or not.** The run searched the log four times (`cache`, `spu.dat`, `SPU: Loaded`, `Found 0`) to prove the cache had been empty. `compiles=` now counts the PPU modules RPCS3 loaded from its cache and says whether the run was a first boot. RPCS3 also precompiles SPU code on `SPU Worker N` threads, which `quiet` now leaves out with the other compiler pools.
 
