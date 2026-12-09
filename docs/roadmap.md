@@ -12,7 +12,12 @@ on 2026-12-08, and 0.9.0 is on GitHub as a pre-release.
 
 Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has no real dump with a deadlock among the game's locks yet; when a game freezes that way, its Log All dump becomes a check.
 
-### Closed in this round (planted errors on a throwaway RPCS3 copy)
+### Closed in this round (case 10, Plants vs. Zombies: Garden Warfare, run 30, 9.5/10, no raw-log reads)
+
+- **A game that needs PSN with the network off** (before the run). The game ran at 30 fps and opened the network-start dialog six times; the summary showed a normal first boot and a player stop, and `known_issues` called the log fault-free. RPCS3's `Internet enabled` and `PSN status` are now read, and two or more dialogs with the network off make a `network` note and `network=` (P2.41).
+- **What the log cannot show** (from the run). The session stated "each press start asked to go online" as fact. The note now says the log shows the requests, not what the player pressed or saw.
+
+### Closed before it (planted errors on a throwaway RPCS3 copy)
 
 On Jonny's OK, errors were planted on a copy of the clean RPCS3 made for it (the real copies untouched), with FIFA 15, to give the offline checks real logs.
 

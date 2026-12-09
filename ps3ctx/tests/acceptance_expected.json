@@ -24,6 +24,7 @@
     "fifa_ppu_obj": {"name": "fifa15-emptied-ppu-obj-20261209.log", "sha1": "d2beae31ce610d07a1ede9eb7627f9a422e609d5"},
     "fifa_spu_cache": {"name": "fifa15-emptied-spu-cache-20261209.log", "sha1": "83eeb48490d6df0195bcbeacc88b187193dd38df"},
     "fifa_bad_save": {"name": "fifa15-corrupt-save-20261209.log", "sha1": "215002c92cfcc59b472d09792a4f47ec9219def0"},
+    "pvzgw_psn": {"name": "pvzgw-needs-psn-20261209.log", "sha1": "fcbc6d1f6e486a6ddc78ed37e2e490f03385cc18"},
     "drain_0646": {"name": "freeze-20261206-0646-racefix.log", "sha1": "499d191d0b3eafef1ffbf4933e2c782bbdde481a"},
     "watchdog_0330": {"name": "freeze-watchdogoff-20261206-0330.log", "sha1": "a7f3c628f11652cf20440fbb2ab87091e8942ea8"},
     "join_freeze": {"name": "join-freeze-20261206-210519.log", "sha1": "50d32376326b35c39facac37dc1d06adbd8c3cd8"},
@@ -587,6 +588,22 @@
       {"run": ["timeline", "--type", "note"], "expect": [
         {"row": {"line": 86160, "summary": {"prefix": "save data: the save BLUS314430000"}}},
         {"count": 1}]}]},
+
+    {"id": "P2.41", "title": "a game that runs but needs PSN with RPCS3's network off (Plants vs. Zombies: Garden Warfare, case 10): checks= and network= name the six network-start dialogs and RPCS3's network settings, say the log shows the requests and not what the player pressed, and known_issues does not call the log fault-free; a game that asks once and goes on (Armored Core 4) gets only network=", "steps": [
+      {"run": ["log", "index", "{pvzgw_psn}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"checks": {"prefix": "network: the game asked to connect to the network (PSN) 6 times, first at 2:17.181 [line 80328], but RPCS3's network is off (Internet enabled: Disconnected, PSN status: Disconnected): the game cannot sign in to PSN"},
+                    "network": "the game asked 6 times to connect to the network (PSN) while RPCS3's network is off (Internet enabled: Disconnected, PSN status: Disconnected); see checks=",
+                    "known_issues": {"lacks": "This log shows no fault"},
+                    "ended": {"prefix": "the player stopped the game from RPCS3 at 3:28.122 [line 86985], and the game took the exit request and quit by itself"},
+                    "compiles": {"prefix": "PPU code modules: 189 compiled 0:04–0:50"}}},
+        {"header": {"checks": {"has": "The log shows the requests, not what the player pressed or saw on screen when the game made them"}}}]},
+      {"run": ["timeline", "--type", "note"], "expect": [
+        {"row": {"line": 80328, "summary": {"prefix": "network: the game asked to connect"}}},
+        {"count": 1}]},
+      {"run": ["log", "index", "{ac4_0530}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"network": {"prefix": "the game asked once to connect to the network (PSN), at 0:21.095 [line 32435], while RPCS3's network is off"}}}]}]},
 
     {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
       {"run": ["index", "{eboot}"]},

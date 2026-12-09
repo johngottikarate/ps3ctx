@@ -999,7 +999,8 @@ class Detector:
             f'the game asked to connect to the network (PSN) {count} times, first at {stamp(row.gtime)} '
             f"[line {row.line}], but RPCS3's network is off ({shown}): the game cannot sign in to PSN, so whatever "
             "needs it stops there (Configuration > Network turns the network and RPCN, RPCS3's PSN server, on; "
-            'servers the game needs that RPCN does not provide may be gone)'
+            'servers the game needs that RPCN does not provide may be gone). The log shows the requests, not what the '
+            'player pressed or saw on screen when the game made them'
         )
         self.facts['network'] = (
             f"the game asked {count} times to connect to the network (PSN) while RPCS3's network is off ({shown}); "
