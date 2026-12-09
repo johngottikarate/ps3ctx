@@ -1306,7 +1306,9 @@ def run(args):
                     'dump can end this way with no error before it: a disc file cut short or with damaged bytes reads '
                     'normally, and the game fails only when it uses that data. disc_files (CLI `disc`) compares the '
                     'size of every disc file the game opened with the disc\'s, and with contents (`--contents`) their '
-                    f'bytes; {disc_size_state()}.'
+                    f'bytes; {disc_size_state()}. If the dump checks out, the game\'s own code failed under RPCS3\'s '
+                    'emulation: an RPCS3 bug for this game. The log names no setting tied to it, so changing a setting '
+                    'is an experiment, not a fix the log supports; a newer RPCS3 build and the issue tracker come first.'
                 )
             quit_itself = 'and the game took the exit request and quit by itself' in str(facts.get('ended') or '')
             if not (ending or facts.get('missing_game_files') or facts.get('checks')) and quit_itself:

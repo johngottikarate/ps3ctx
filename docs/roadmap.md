@@ -12,7 +12,14 @@ on 2026-12-08, and 0.9.0 is on GitHub as a pre-release.
 
 Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has no real dump with a deadlock among the game's locks yet; when a game freezes that way, its Log All dump becomes a check.
 
-### Closed in this round (case 10, Plants vs. Zombies: Garden Warfare, run 30, 9.5/10, no raw-log reads)
+### Closed in this round (case 11, Fight Night Round 4, run 31, 9.5/10, no raw-log reads)
+
+- **What the game was loading when it failed** (before the run). The crash came right after the game opened the file its RPCS3 issue names, and the summary did not show it. `fatal=` now names the last game files opened in the 60 seconds before the first fatal error, open or closed again (P2.42, P2.43).
+- **Settings are not the evidence-backed step** (from the run). With an intact dump and a fatal error in the game's own code, the session added a guess to change accuracy settings. The `known_issues` hint now says the log names no setting tied to it, so a setting change is an experiment; a newer build and the issue tracker come first (P2.43).
+
+Runs 29, 30 and 31 are three new-game runs of 9 or more, the bar 1.0 waited on; each gap they exposed is closed.
+
+### Closed before it (case 10, Plants vs. Zombies: Garden Warfare, run 30, 9.5/10, no raw-log reads)
 
 - **A game that needs PSN with the network off** (before the run). The game ran at 30 fps and opened the network-start dialog six times; the summary showed a normal first boot and a player stop, and `known_issues` called the log fault-free. RPCS3's `Internet enabled` and `PSN status` are now read, and two or more dialogs with the network off make a `network` note and `network=` (P2.41).
 - **What the log cannot show** (from the run). The session stated "each press start asked to go online" as fact. The note now says the log shows the requests, not what the player pressed or saw.
