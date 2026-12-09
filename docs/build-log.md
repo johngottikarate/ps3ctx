@@ -276,3 +276,7 @@
 **Jonny** — **Release preparation: 0.9.0** · 2026-12-08 23:45 -06:00 US Central
 
 **Jonny** — On Jonny's request and his choice of license. ps3ctx is GPL-2.0-only (LICENSE; an SPDX line in every source file), which `spu.py`, ported from RPCS3, required anyway. `pyproject.toml` makes it installable (`pip install .`, the `ps3ctx` command, version 0.9.0 from `ps3ctx.__version__`); a clean install was checked running `log summary` and the MCP server's 28 tools from outside the repo. A GitHub workflow runs the unit tests on Windows, Linux and macOS. The whole history was searched for user names, emails, passwords, real IPs, logs, EBOOTs and the Blitz EBOOT's hidden strings (counted, never printed): nothing private; the only IP-like strings are test values and a driver version. The README's blind-test numbers were brought up to date.
+
+**Jonny** — **First runs on Linux and macOS** · 2026-12-09 00:20 -06:00 US Central
+
+**Jonny** — The new workflow's first Linux and macOS runs failed one test: a folder copy's path there starts with /, which `disc --contents` took for RPCS3's virtual ISO device. Fixed (only /vfsv0_ is that device), and user names in /home/name and /Users/name paths are now masked like C:\Users\name. Failing tests now show as annotations on the run, readable without its logs. All five runs (Windows and Linux on Python 3.10 and 3.13, macOS on 3.13) pass. Jonny made the repository public.
