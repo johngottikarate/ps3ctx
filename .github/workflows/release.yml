@@ -1,0 +1,38 @@
+name: release
+
+# Push a tag like v0.9.0 whose number matches ps3ctx/__init__.py; the notes come from docs/releases/<tag>.md.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Tag matches the version
+        run: |
+          version=$(python -c "import ps3ctx; print(ps3ctx.__version__)")
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "::error::tag $GITHUB_REF_NAME, version $version"; exit 1; }
+      - name: Unit tests
+        run: |
+          python -m pip install .
+          python -m unittest discover -s ps3ctx/tests
+      - name: Build
+        run: |
+          python -m pip install build
+          python -m build
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""
+          case "$GITHUB_REF_NAME" in v0.*) prerelease="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --title "ps3ctx $GITHUB_REF_NAME" \
+            --notes-file "docs/releases/$GITHUB_REF_NAME.md" $prerelease
