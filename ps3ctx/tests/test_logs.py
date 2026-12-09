@@ -422,6 +422,40 @@ class LogTests(unittest.TestCase):
         query('log', 'index', str(empty))
         self.assertTrue(query('log', 'summary')['header']['ended'].startswith('no game was booted in this log'))
 
+    def test_graphics_driver_lost_the_gpu(self):
+        request = '·! 0:00:25.000000 SYS: Requesting game to exit...'
+        quit = '·W 0:00:25.500000 {PPU[0x1000000] Thread (main_thread) [0x10]} sys_process: _sys_process_exit(status=0, arg2=0x0)'
+        replaced = (
+            '·E 0:00:10.000000 {RSX [0xa4381b8]} RSX: Vulkan device lost, the renderer will be replaced: Device lost '
+            '(Driver crashed with unspecified error or stopped responding and recovered) (VK_ERROR_DEVICE_LOST)'
+        )
+        fatal = (
+            '·F 0:00:10.000000 {RSX [0x0073cac]} SIG: Thread terminated due to fatal error: Assertion Failed! Vulkan API '
+            'call failed with unrecoverable error: Device lost (Driver crashed with unspecified error or stopped '
+            'responding and recovered) (VK_ERROR_DEVICE_LOST)'
+        )
+        for name, lines, after in [
+            ('replaced', [replaced, request, quit], 'RPCS3 replaced its renderer and the game went on running. The frame counter after it'),
+            ('fatal', [fatal], 'RPCS3 stopped emulation on it (fatal= gives it).'),
+        ]:
+            with self.subTest(name):
+                log = self.path / f'lost-{name}.txt'
+                body = ['Current Time: 2026-04-01T12:00:00', '·! 0:00:00.400000 SYS: Title: Some Game', *lines]
+                body.append('·! 0:00:30.000000 {Performance Sensor} PERF: sample')
+                log.write_text('\n'.join(body), encoding='utf-8')
+                query('log', 'index', str(log))
+                header = query('log', 'summary')['header']
+                self.assertTrue(
+                    header['gpu_lost'].startswith(
+                        'the graphics driver lost the GPU (VK_ERROR_DEVICE_LOST) at 0:10.000 [line 3]: the driver crashed '
+                        'or stopped responding and was reset. ' + after
+                    ),
+                    header['gpu_lost'],
+                )
+                self.assertNotIn('This log shows no fault', header['known_issues'])
+                if name == 'replaced':
+                    self.assertIn('The graphics driver lost the GPU in this run (gpu_lost=)', header['known_issues'])
+
     def test_boot_failure_and_an_unreadable_save(self):
         lines = [
             'Current Time: 2026-04-01T12:00:00',

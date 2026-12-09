@@ -1311,7 +1311,13 @@ def run(args):
                     'is an experiment, not a fix the log supports; a newer RPCS3 build and the issue tracker come first.'
                 )
             quit_itself = 'and the game took the exit request and quit by itself' in str(facts.get('ended') or '')
-            if not (ending or facts.get('missing_game_files') or facts.get('checks')) and quit_itself:
+            if facts.get('gpu_lost') and not ending:
+                hint += (
+                    ' The graphics driver lost the GPU in this run (gpu_lost=): that is the fault the log shows, '
+                    'even though RPCS3 went on. An issue for this game that reports a device loss at the same point '
+                    'confirms a known RPCS3 bug.'
+                )
+            elif not (ending or facts.get('missing_game_files') or facts.get('checks')) and quit_itself:
                 hint += (
                     ' This log shows no fault: no fatal error, no missing game files, none of the checks (damaged '
                     'dump, license, firmware, caches, saves, hooked tools, network), and the game quit by itself when the '

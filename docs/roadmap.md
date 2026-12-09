@@ -26,6 +26,7 @@ Every real log before this came from one Windows PC with one NVIDIA card on one 
 - **Builds before 2020 log the boot on `LDR:`**, so Bioshock's title and serial were missing.
 - **A log with no boot** (1 KB, RPCS3 starting only) was read as RPCS3 closed while the game ran. It now says no game was booted: the log of the run was replaced when RPCS3 opened again.
 - **No frame counts.** Older builds write no syscall stats, and one macOS log has a single one; the frames field was empty. It now says none were counted and why.
+- **A device loss RPCS3 goes on after.** Newer builds replace the renderer when the graphics driver loses the GPU and log only an error line; UFC Undisputed 3's frame count even rose after it while the player saw a frozen picture, and the hint would have said the log shows no fault. `gpu_lost=` names it, says the frames after it are not pictures on screen, and the hint counts it as the fault.
 
 ### Closed before it (case 11, Fight Night Round 4, run 31, 9.5/10, no raw-log reads)
 

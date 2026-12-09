@@ -296,6 +296,7 @@ class Detector:
         self.ending = dict.fromkeys(('request', 'no_react', 'exit', 'stopping', 'frozen', 'boot'))  # first row of each
         # RPCS3 logs every boot until it is closed: each earlier boot as (its SYS: Path row, the path, its ending).
         self.boots = []
+        self.device_lost = []  # each row where the graphics driver lost the GPU (VK_ERROR_DEVICE_LOST)
         self.boot = (None, None)
         self.last_save_dir = None  # (row, dirName) of the latest cellSaveData call
         self.ram_high = False
@@ -956,6 +957,8 @@ class Detector:
             if self.ending['stopping'] and 'too sleepy' in low:
                 text += ' (while RPCS3 was stopping emulation: it waits for each thread to end)'
             self.emit('gpu', row, text, what='device-lost' if 'device lost' in low else 'rsx-sleepy')
+        if row.level in ('E', 'F') and ('device lost' in low or 'vk_error_device_lost' in low):
+            self.device_lost.append((row, len(self.boots) + 1))
         self.track_ending(row, msg, low)
         if any(
             s in low
@@ -1187,6 +1190,34 @@ class Detector:
         n = boots.index(final) + 1
         self.facts['ended'] = f'in boot {n} of {len(boots)} (boots=), the last of the game: ' + self.ending_text(
             final[2], last, final=(n == len(boots))
+        )
+
+    def gpu_lost(self):
+        """The graphics driver losing the GPU: RPCS3 stops on it (a fatal error) or, in newer builds, replaces its renderer
+        and goes on, logging only an error line. Either way the player sees the picture stop."""
+        if not self.device_lost:
+            return
+        row, boot = self.device_lost[0]
+        more = len(self.device_lost) - 1
+        boots = len(self.boots) + 1
+        where = f' in boot {boot} of {boots} (boots=)' if boots > 1 else ''
+        if row.level == 'F':
+            after = 'RPCS3 stopped emulation on it (fatal= gives it)'
+        elif 'renderer will be replaced' in row.text.lower():
+            after = (
+                'RPCS3 replaced its renderer and the game went on running. The frame counter after it counts the '
+                "game's requests to show a frame, not pictures that reached the screen, so frames after it do not show "
+                'that the picture moved'
+            )
+        else:
+            after = 'RPCS3 logged it as an error and went on'
+        self.facts['gpu_lost'] = (
+            f'the graphics driver lost the GPU (VK_ERROR_DEVICE_LOST) at {stamp(row.gtime)} [line {row.line}]{where}'
+            + (f', and {more} more time{"s" if more > 1 else ""} after' if more else '')
+            + f': the driver crashed or stopped responding and was reset. {after}. To a player this looks like the '
+            'picture freezing or going black, often while the sound goes on. A device loss comes from what RPCS3 asked '
+            'the GPU to do, from the driver, or from the GPU itself (an overclock, heat); one at the same point of one '
+            'game is usually RPCS3 or the driver, so a newer RPCS3 build and driver, and the issue tracker, come next'
         )
 
     def ending_text(self, e, last, final=True):
@@ -1615,6 +1646,7 @@ class Detector:
         self.ended(last)
         self.missing_parts()
         self.network_off()
+        self.gpu_lost()
         for note, (row, count, text, kind) in self.notes.items():
             self.emit('note', row, f'{kind}: {text}' + (f' (x{count})' if count > 1 else ''), id=note, cause=kind, count=count)
         if self.notes:

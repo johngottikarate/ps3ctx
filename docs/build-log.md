@@ -315,4 +315,8 @@
 
 **Jonny** — **Other players' logs** · 2026-12-09 08:30 -06:00 US Central
 
-**Jonny** — On Jonny's OK ("Yes, collect them"): 24 logs from 21 RPCS3 issues with known outcomes, across builds 0.0.5–0.0.44, three operating systems and five GPU makers, kept in the lab only. Nine gaps, all closed: older builds' padded start time (an error), several boots in one log, a firmware boot's title, the laptop GPU, fatal errors written on the next lines, unquoted functions, `LDR:` boot lines, a log with no boot, and no frame counts. One synthetic test with ten mutations, all caught. 77 synthetic tests, 75 real-file checks. P2.39 checks them on the FIFA log and the endings of three others; nine mutations are caught. 73 synthetic tests, 71 real-file checks.
+**Jonny** — On Jonny's OK ("Yes, collect them"): 24 logs from 21 RPCS3 issues with known outcomes, across builds 0.0.5–0.0.44, three operating systems and five GPU makers, kept in the lab only. Nine gaps, all closed: older builds' padded start time (an error), several boots in one log, a firmware boot's title, the laptop GPU, fatal errors written on the next lines, unquoted functions, `LDR:` boot lines, a log with no boot, and no frame counts. One synthetic test with ten mutations, all caught. 77 synthetic tests, 75 real-file checks.
+
+**Jonny** — **The graphics driver losing the GPU** · 2026-12-09 09:15 -06:00 US Central
+
+**Jonny** — On Jonny's OK ("Yes, do it"): `gpu_lost=` for a `VK_ERROR_DEVICE_LOST`, whether RPCS3 stopped on it or replaced its renderer and went on (UFC Undisputed 3, RPCS3 issue 20195), with the warning that frames counted after it are the game's requests, not pictures on screen; the `known_issues` hint no longer calls such a log fault-free. One synthetic test, four mutations caught. 78 synthetic tests, 75 real-file checks. P2.39 checks them on the FIFA log and the endings of three others; nine mutations are caught. 73 synthetic tests, 71 real-file checks.
