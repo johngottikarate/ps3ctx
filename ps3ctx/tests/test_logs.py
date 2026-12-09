@@ -354,6 +354,74 @@ class LogTests(unittest.TestCase):
                     gpu = query('timeline', '--type', 'gpu')['results'][0]['summary']
                     self.assertTrue(gpu.endswith('(while RPCS3 was stopping emulation: it waits for each thread to end)'))
 
+    def test_logs_from_other_players(self):
+        """Shapes from logs attached to RPCS3 issues: several boots in one log, a firmware boot first, a laptop's two
+        GPUs, a fatal error written on the lines after an empty one, older builds' start time, LDR channel and
+        unquoted function, and a log in which no game was booted."""
+        game = '·! 0:00:{} {{PPU[0x1000000] Thread (main_thread) [0x10]}} sys_process: _sys_process_exit(status=0, arg2=0x0)'
+        lines = [
+            'Current Time: 2022-06- 7T18:57:36',
+            "·A 0:00:00.100000 {Vulkan Device Enumeration Thread} RSX: Found Vulkan-compatible GPU: 'NVIDIA GeForce RTX 3060 Laptop GPU' running on driver 610.91.0.0",
+            "·A 0:00:00.100001 {Vulkan Device Enumeration Thread} RSX: Found Vulkan-compatible GPU: 'Intel(R) UHD Graphics' running on driver 0.405.944",
+            "·! 0:00:00.200000 CFG: Setting the default renderer to Vulkan. Default GPU: 'NVIDIA GeForce RTX 3060 Laptop GPU'",
+            '·! 0:00:01.000000 SYS: Path: C:/RPCS3/dev_flash/sys/external/',
+            '·! 0:00:01.000001 SYS: Title: sys',
+            '·! 0:00:02.000000 SYS: Stopping emulator...',
+            '·! 0:00:03.000000 LDR: Path: C:/games/Some Game/PS3_GAME/USRDIR/EBOOT.BIN',
+            '·! 0:00:03.000001 LDR: Title: Some Game',
+            '·! 0:00:03.000002 LDR: Serial: BLUS00000',
+            game.format('10.000000'),
+            '·! 0:00:10.000001 SYS: Stopping emulator...',
+            '·! 0:00:12.000000 SYS: Path: C:/games/Some Game/',
+            '·! 0:00:12.000001 SYS: Path: C:/games/Some Game/PS3_GAME/USRDIR/EBOOT.BIN',
+            "·F 0:00:20.000000 SYS: ",
+            'Unhandled Win32 exception 0xC0000005.',
+            'Segfault reading location 000000000000001c at 0000000000e39cc0.',
+            "·! 0:00:20.100000 SYS: Emulation has been frozen! You can either close RPCS3 now or continue",
+            '·! 0:00:30.000000 {Performance Sensor} PERF: sample',
+        ]
+        log = self.path / 'players.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        header = query('log', 'summary')['header']
+        self.assertEqual(header['start'], '2022-06-07T18:57:36')
+        self.assertEqual(header['gpu'], 'NVIDIA GeForce RTX 3060 Laptop GPU')
+        self.assertEqual(header['gpu_driver'], '610.91.0.0')
+        self.assertEqual(header['gpu_others'], 'Intel(R) UHD Graphics (listed by RPCS3, not used)')
+        self.assertEqual((header['title'], header['serial']), ('Some Game', 'BLUS00000'))
+        self.assertTrue(header['boots'].startswith('3 boots in this log'), header['boots'])
+        self.assertIn(
+            "1) from 0:01.000 [line 5], RPCS3's own firmware folder (dev_flash), not the game: RPCS3 stopped emulation at "
+            '0:02.000 [line 7]',
+            header['boots'],
+        )
+        self.assertIn('2) from 0:03.000 [line 8], the game: the game quit by itself at 0:10.000 [line 11]', header['boots'])
+        self.assertIn('3) from 0:12.000 [line 13], the game: RPCS3 stopped emulation itself', header['boots'])
+        self.assertTrue(header['ended'].startswith('in boot 3 of 3 (boots=), the last of the game: RPCS3 stopped'))
+        self.assertTrue(
+            header['fatal'].startswith(
+                '0:20.000 an RPCS3 thread (no game thread named): Unhandled Win32 exception 0xC0000005. Segfault reading '
+                'location 000000000000001c at 0000000000e39cc0. [line 15]'
+            ),
+            header['fatal'],
+        )
+        self.assertIn('none counted', header['frames_per_interval'])
+
+        from ps3ctx.issues import fatal_place
+
+        self.assertEqual(
+            fatal_place(r'Device lost (in file Emu\RSX\VK\VKQueryPool.cpp:45[:4], in function poke_query) [line 9]'),
+            ('VKQueryPool.cpp:45', 'poke_query'),
+        )
+
+        empty = self.path / 'empty.txt'
+        empty.write_text(
+            'RPCS3 v0.0.5-6649-7303f04bc Alpha | HEAD\n·! 0:00:00.000000 Compatibility notice: { Finished reading }\n',
+            encoding='utf-8',
+        )
+        query('log', 'index', str(empty))
+        self.assertTrue(query('log', 'summary')['header']['ended'].startswith('no game was booted in this log'))
+
     def test_boot_failure_and_an_unreadable_save(self):
         lines = [
             'Current Time: 2026-04-01T12:00:00',

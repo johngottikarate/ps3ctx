@@ -43,6 +43,7 @@ SPU_REBUILD = 1000  # SPU blocks compiled on a boot whose PPU code all came from
 NET_RETRIES = 2  # network-start dialogs with the network off that make a note: the game kept asking
 # RPCS3 could not boot the game: from the command line ("Booting '<path>' with cli argument failed: reason: X")
 # or from its game list ("Boot failed: reason: X, path: <path>"). Only the reason is kept, never the path.
+BOOTS_SHOWN = 6  # boots listed one by one in boots=; past that, the first ones and the last
 BOOT_FAILED = re.compile(r"^(?:Booting '.*' with cli argument failed|Boot failed): reason: (.+?)(?:, path: .*)?$")
 PPU_LOADED = re.compile(r'^LLVM: Loaded module')  # a PPU code module taken from RPCS3's cache, not compiled
 # RPCS3's compiler worker pools (PPUW.1.3, SPUW.4, RSX.W11, and SPU Worker 2, which precompiles SPU code): they
@@ -293,6 +294,9 @@ class Detector:
         self.ppu_loaded = 0  # PPU code modules loaded from RPCS3's cache
         self.net_dialog = [None, 0]  # the game's first network-start dialog (asking to connect) and how many
         self.ending = dict.fromkeys(('request', 'no_react', 'exit', 'stopping', 'frozen', 'boot'))  # first row of each
+        # RPCS3 logs every boot until it is closed: each earlier boot as (its SYS: Path row, the path, its ending).
+        self.boots = []
+        self.boot = (None, None)
         self.last_save_dir = None  # (row, dirName) of the latest cellSaveData call
         self.ram_high = False
         self.sample = None
@@ -592,7 +596,7 @@ class Detector:
 
     def fatal_place(self, row, place):
         """Join a fatal error to its place (file, function, OS error), which RPCS3 logs on the next line."""
-        whole = row._replace(text=f'{row.text} {place}')
+        whole = row._replace(text=f'{row.text} {place}'.strip())
         for state in self.errors.values():
             if state[0] is row:
                 state[0] = whole
@@ -1124,6 +1128,16 @@ class Detector:
 
     def track_ending(self, row, msg, low):
         """The lines that say how emulation ended: the player's stop, the game's own exit, RPCS3 freezing it."""
+        if row.channel in ('SYS', 'LDR') and msg.startswith('Path: '):  # LDR in builds before 2020
+            # A new boot: RPCS3 logs the path of everything it boots, the game or its own firmware folder. One boot can
+            # log more than one path (the disc folder, then its EBOOT); a boot ends with its stop or exit.
+            if any(self.ending.values()):
+                self.boots.append((*self.boot, self.ending))
+                self.ending = dict.fromkeys(self.ending)
+                self.boot = (row, msg[6:].strip())
+            else:
+                self.boot = (self.boot[0] or row, msg[6:].strip())
+            return
         if BOOT_FAILED.match(msg):
             kind = 'boot'
         elif row.channel == 'SYS' and msg.startswith('Requesting game to exit'):
@@ -1142,8 +1156,40 @@ class Detector:
             self.ending[kind] = row
 
     def ended(self, last):
-        """How the run ended, so a run that ended normally is not read as a freeze, and the reverse."""
-        e = self.ending
+        """How the run ended, so a run that ended normally is not read as a freeze, and the reverse. A log with more
+        than one boot says how each ended (boots=), and ended= is the last boot of the game."""
+        boots = self.boots + [(*self.boot, self.ending)]
+        if self.boot[0] is None and not self.boots and not any(self.ending.values()) and not self.activity:
+            self.facts['ended'] = (
+                'no game was booted in this log: it holds only RPCS3 starting up. RPCS3 starts a new RPCS3.log each time '
+                'it opens, so the log of a run is replaced once RPCS3 is opened again; the log to read is the one '
+                'saved right after the problem, before reopening RPCS3'
+            )
+            return
+        if len(boots) == 1:
+            self.facts['ended'] = self.ending_text(self.ending, last)
+            return
+        firmware = lambda path: bool(path) and '/dev_flash/' in path.replace('\\', '/') + '/'  # noqa: E731
+        games = [b for b in boots if not firmware(b[1])]
+        final = games[-1] if games else boots[-1]
+        parts = []
+        for n, (row, path, ending) in enumerate(boots, 1):
+            what = "RPCS3's own firmware folder (dev_flash), not the game" if firmware(path) else 'the game'
+            start = f'{stamp(row.gtime)} [line {row.line}]' if row is not None else 'the log start'
+            text = self.ending_text(ending, last, final=(n == len(boots)))
+            parts.append(f'{n}) from {start}, {what}: {text}')
+        shown = parts if len(parts) <= BOOTS_SHOWN else parts[: BOOTS_SHOWN - 1] + [f'… {len(parts) - BOOTS_SHOWN + 1} more'] + parts[-1:]
+        self.facts['boots'] = (
+            f'{len(boots)} boots in this log (RPCS3 keeps one log until it is closed, so every boot since it opened is '
+            'in it; the events, fatal= and the other lines cover all of them, and their times say which boot each '
+            'is in): ' + '; '.join(shown)
+        )
+        n = boots.index(final) + 1
+        self.facts['ended'] = f'in boot {n} of {len(boots)} (boots=), the last of the game: ' + self.ending_text(
+            final[2], last, final=(n == len(boots))
+        )
+
+    def ending_text(self, e, last, final=True):
         at = lambda row: f'{stamp(row.gtime)} [line {row.line}]'  # noqa: E731
         if e['boot']:
             text = (
@@ -1169,12 +1215,14 @@ class Detector:
             text = f'the game quit by itself at {at(e["exit"])}'
         elif e['stopping']:
             text = f'RPCS3 stopped emulation at {at(e["stopping"])}, with no exit request logged before it'
+        elif not final:
+            text = 'no stop or exit logged before the next boot'
         else:
             text = (
                 f'the log ends at {stamp(last)} with no stop or exit logged: RPCS3 was closed or killed while the game '
                 'ran, or the log was copied while it ran'
             )
-        self.facts['ended'] = text
+        return text
 
     def compiles(self, end):
         """How much RPCS3 compiled and when: the usual cause of slow loading and stutter on a game's first boots."""

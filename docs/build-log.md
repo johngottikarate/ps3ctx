@@ -311,4 +311,8 @@
 
 **Jonny** — **Release 1.0.0** · 2026-12-09 06:40 -06:00 US Central
 
-**Jonny** — On Jonny's OK ("Yes, release 1.0"): version 1.0.0, release notes in `docs/releases/v1.0.0.md`, tag `v1.0.0`; the release workflow checks the tag against the version, runs the unit tests, builds the wheel and sdist and publishes the release (not a pre-release). 76 synthetic tests, 75 real-file checks, 30 blind runs over eleven cases. P2.39 checks them on the FIFA log and the endings of three others; nine mutations are caught. 73 synthetic tests, 71 real-file checks.
+**Jonny** — On Jonny's OK ("Yes, release 1.0"): version 1.0.0, release notes in `docs/releases/v1.0.0.md`, tag `v1.0.0`; the release workflow checks the tag against the version, runs the unit tests, builds the wheel and sdist and publishes the release (not a pre-release). 76 synthetic tests, 75 real-file checks, 30 blind runs over eleven cases.
+
+**Jonny** — **Other players' logs** · 2026-12-09 08:30 -06:00 US Central
+
+**Jonny** — On Jonny's OK ("Yes, collect them"): 24 logs from 21 RPCS3 issues with known outcomes, across builds 0.0.5–0.0.44, three operating systems and five GPU makers, kept in the lab only. Nine gaps, all closed: older builds' padded start time (an error), several boots in one log, a firmware boot's title, the laptop GPU, fatal errors written on the next lines, unquoted functions, `LDR:` boot lines, a log with no boot, and no frame counts. One synthetic test with ten mutations, all caught. 77 synthetic tests, 75 real-file checks. P2.39 checks them on the FIFA log and the endings of three others; nine mutations are caught. 73 synthetic tests, 71 real-file checks.

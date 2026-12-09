@@ -1066,7 +1066,7 @@ def fatal_errors(db, facts=None):
     """The log's fatal errors, RPCS3 stopping emulation, and the thread states it wrote: the summary leads with them,
     whatever the event list's budget reaches. With facts, also whether the game was presenting frames up to it."""
     parts = [
-        f'{clock(t)} {thread}: {text} [line {line}]'
+        f"{clock(t)} {thread or 'an RPCS3 thread (no game thread named)'}: {text} [line {line}]"
         for t, thread, text, line in db.execute(
             "SELECT gtime,thread,summary,line FROM events WHERE type='error' AND json_extract(fields,'$.level')='F' "
             'ORDER BY gtime LIMIT 3'
@@ -1360,6 +1360,14 @@ def run(args):
             header['frames_per_interval'] = facts.get('frames') or ','.join(
                 frames if args.full or len(frames) <= 16 else frames[:8] + ['…'] + frames[-7:]
             )
+            if not header['frames_per_interval']:
+                blocks = db.execute('SELECT count(DISTINCT gtime) FROM counts').fetchone()[0]
+                header['frames_per_interval'] = (
+                    'none counted: frames are counted from the "PPU Syscall Usage" lines RPCS3 writes about every '
+                    f'10 s while the game runs, two at least for one interval, and this log has {blocks}'
+                    + (' (older RPCS3 builds do not write them)' if not blocks else '')
+                    + ', so it cannot show whether the picture moved'
+                )
             if ending := fatal_errors(db, facts):
                 header['fatal'] = mask.text(ending)
             dumps = db.execute("SELECT gtime,line,summary FROM events WHERE type='kernel' ORDER BY gtime").fetchall()

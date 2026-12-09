@@ -13,7 +13,21 @@ it. Release notes: `docs/releases/`.
 
 Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has no real dump with a deadlock among the game's locks yet; when a game freezes that way, its Log All dump becomes a check.
 
-### Closed in this round (case 11, Fight Night Round 4, run 31, 9.5/10, no raw-log reads)
+### Closed in this round (other players' logs, after 1.0)
+
+Every real log before this came from one Windows PC with one NVIDIA card on one RPCS3 build. 24 logs attached to 21 RPCS3 issues with a known outcome (builds 0.0.5 to 0.0.44; Windows, Linux on x86 and ARM, macOS on Apple silicon; NVIDIA, AMD, Intel, Apple and Mali GPUs) were read with `log summary` and compared with what each issue found. They stay in the lab, uncommitted; the shapes they showed are in one synthetic test.
+
+- **Older builds' start time** (`2022-06- 7T18:57:36`) stopped the summary with an error. It is read now; a time that still does not read is left out.
+- **Several boots in one log.** RPCS3 keeps one log until it is closed, and 11 of the 24 held more than one boot (Ridge Racer 7: four); `ended=` described the first. `boots=` lists each and how it ended, and `ended=` is the last boot of the game.
+- **A firmware boot first.** RPCS3 booting its own `dev_flash` folder made Skate 2's title `sys`. That boot is marked as not the game, and the title is the game's.
+- **The GPU on a laptop.** RPCS3 lists every Vulkan device, and the summary took the last listed: the integrated Intel GPU on four NVIDIA laptops, and `llvmpipe` (a software renderer) on two. It is now the config's Adapter, and the others are in `gpu_others`.
+- **A fatal error written on the next lines** (`SYS: ` then `Segfault reading location …`, a crash in RPCS3's own code) showed as empty, and one with no thread showed a blank name. The message is read from those lines; the thread reads 'an RPCS3 thread'.
+- **Older builds' unquoted function** (`in function poke_query`) was not read as a place in RPCS3's code, so a Vulkan device loss was called a fatal error with no place in it.
+- **Builds before 2020 log the boot on `LDR:`**, so Bioshock's title and serial were missing.
+- **A log with no boot** (1 KB, RPCS3 starting only) was read as RPCS3 closed while the game ran. It now says no game was booted: the log of the run was replaced when RPCS3 opened again.
+- **No frame counts.** Older builds write no syscall stats, and one macOS log has a single one; the frames field was empty. It now says none were counted and why.
+
+### Closed before it (case 11, Fight Night Round 4, run 31, 9.5/10, no raw-log reads)
 
 - **What the game was loading when it failed** (before the run). The crash came right after the game opened the file its RPCS3 issue names, and the summary did not show it. `fatal=` now names the last game files opened in the 60 seconds before the first fatal error, open or closed again (P2.42, P2.43).
 - **Settings are not the evidence-backed step** (from the run). With an intact dump and a fatal error in the game's own code, the session added a guess to change accuracy settings. The `known_issues` hint now says the log names no setting tied to it, so a setting change is an experiment; a newer build and the issue tracker come first (P2.43).

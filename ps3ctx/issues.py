@@ -39,7 +39,8 @@ ATTACHMENT = re.compile(
 )
 # The guest PC in the thread prefix ({PPU[..] Thread (name) [0x005e6800]}) and the text after the channel.
 FATAL_LINE = re.compile(r'^·F \S+ (?:\{[^}]*?(?:\[(0x[0-9a-fA-F]+)\])?\} )?(?:\w+: )?(.*)$')
-PLACE = re.compile(r"in file (?:\S*[\\/])?([^\\/\s]+?:\d+)(?:\[:\d+\])?, in function '([^']*)'")
+# Newer builds quote the function ('void f(int)'); older ones do not (in function poke_query).
+PLACE = re.compile(r"in file (?:\S*[\\/])?([^\\/\s]+?:\d+)(?:\[:\d+\])?, in function (?:'([^']*)'|([^\s)]+))")
 
 
 def plain(text):
@@ -120,7 +121,7 @@ def function_name(signature):
 def fatal_place(text):
     """(file:line, function) from a fatal error joined to its place, or (None, None)."""
     m = PLACE.search(text)
-    return (m[1], function_name(m[2])) if m else (None, None)
+    return (m[1], function_name(m[2] or m[3])) if m else (None, None)
 
 
 def scan(stream):

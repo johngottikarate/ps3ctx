@@ -35,8 +35,10 @@ SETTINGS = re.compile(
 # RPCS3 writes where a fatal error happened (source file, function, the OS's last error code) on the line after it,
 # without a log prefix. CI builds name the file by its full build path: keep the part from the source tree on.
 FATAL_PLACE = re.compile(r'^\(in file ')
+FATAL_SPILL = 2  # unprefixed lines read as the message of a fatal error logged empty
 BUILD_PATH = re.compile(r'(?<=in file )\S*[\\/]rpcs3[\\/](?=\S*[\\/])')
 GAME = ('Title:', 'Serial:', 'Version:')
+BOOT_CHANNELS = ('SYS', 'LDR')  # builds before 2020 log the boot on LDR
 # Audio and microphone settings from the "Audio" section of the configuration dump, under their header names.
 AUDIO = {
     'Renderer': 'Audio Renderer',
@@ -56,7 +58,7 @@ USAGE_COUNT = re.compile(r'^\s*⁂\s+(\w+)\s+\[(\d+)\]')
 PAD = re.compile(
     r"^(?:gui_pad_thread: )?Pad (\d+): device='.*', handler=([^,]+), VID=(0x[0-9a-fA-F]+), PID=(0x[0-9a-fA-F]+)"
 )
-LOG_CACHE_VERSION = 41
+LOG_CACHE_VERSION = 44
 RAW = namedtuple('Raw', 'line gtime level kind tid thread hle lr addr library channel text')
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -133,6 +135,10 @@ def header(line, facts):
     if section := SECTION.match(line):
         facts['_section'] = section[1]
         return
+    if facts.get('_section') == 'Video' and (entry := ENTRY.match(line)) and entry[1].strip() == 'Adapter':
+        if entry[2].strip():
+            facts.setdefault('_adapter', entry[2].strip())
+        return
     if facts.get('_section') == 'Audio' and (entry := ENTRY.match(line)) and entry[1] in AUDIO:
         facts.setdefault(AUDIO[entry[1]], device(entry[1], entry[2]))
         return
@@ -141,7 +147,12 @@ def header(line, facts):
     elif line.startswith('Operating system:'):
         facts['os'] = line.partition(':')[2].strip()
     elif line.startswith('Current Time:'):
-        facts['start'] = datetime.fromisoformat(line.partition(':')[2].strip()).isoformat()
+        # Older builds pad one-digit fields with a space ('2022-06- 7T18:57:36'); a time that still does not read is left out.
+        stamp = re.sub(r'(?<=[-T:]) (?=\d)', '0', line.partition(':')[2].strip())
+        try:
+            facts['start'] = datetime.fromisoformat(stamp).isoformat()
+        except ValueError:
+            pass
     elif ' Threads |' in line or line.startswith('CPU:'):
         facts['cpu'] = line.split('|')[0].removeprefix('CPU:').strip()
         if m := re.search(r'([\d.]+) GiB RAM', line):
@@ -198,8 +209,11 @@ def log_index(path):
             batch = []
             checked = hashlib.sha1()
             usage = frame_count = None
+            gpus, default_gpu = {}, None
+            firmware_boot = False
             ports = {True: {}, False: {}}  # the emulation pad thread's list, and the GUI's
             first = last = previous = None
+            spilled = [None, 0]  # the fatal error whose message is being read from unprefixed lines
             n = 0
             with path.open('rb') as src:
                 for n, data in enumerate(src, 1):
@@ -215,6 +229,23 @@ def log_index(path):
                                 batch[-1] = whole
                             else:
                                 db.execute('UPDATE raw SET text=? WHERE line=?', (whole.text, whole.line))
+                        elif (
+                            fatal is not None
+                            and fatal.level == 'F'
+                            and line.strip()
+                            and (not fatal.text.strip() or fatal.line == spilled[0])
+                            and spilled[1] < FATAL_SPILL
+                            and not line.startswith('Emu Thread Name')
+                        ):
+                            # A fatal error whose message RPCS3 wrote on the lines after an empty one (a crash in
+                            # RPCS3's own code: 'SYS: ' then 'Segfault reading location ...').
+                            whole = detect.fatal_place(fatal, line.strip())
+                            spilled = [whole.line, spilled[1] + 1 if fatal.line == spilled[0] else 1]
+                            if batch and batch[-1] is fatal:
+                                batch[-1] = whole
+                            else:
+                                db.execute('UPDATE raw SET text=? WHERE line=?', (whole.text, whole.line))
+                            previous = whole
                         elif usage and (m := USAGE_COUNT.match(line)):
                             count = int(m[2])
                             db.execute('INSERT INTO counts VALUES (?,?,?,?)', (n, usage.gtime, m[1], count))
@@ -227,7 +258,10 @@ def log_index(path):
                         continue
                     detect.end_block(raw)
                     previous = raw
-                    if raw.channel == 'SYS' and raw.text.startswith(GAME):
+                    if raw.channel in BOOT_CHANNELS and raw.text.startswith('Path: '):
+                        # RPCS3 can boot its own firmware folder first (Title: sys); the title is the game's.
+                        firmware_boot = '/dev_flash/' in raw.text.replace('\\', '/') + '/'
+                    if raw.channel in BOOT_CHANNELS and raw.text.startswith(GAME) and not firmware_boot:
                         name, _, value = raw.text.partition(':')
                         if value.strip():
                             facts.setdefault(name.lower(), value.strip())
@@ -239,11 +273,13 @@ def log_index(path):
                         detect.rate(usage, frame_count)
                     usage = raw if raw.thread == 'PPU Syscall Usage Thread' else None
                     frame_count = None
-                    if 'Found Vulkan-compatible GPU:' in raw.text:
+                    if 'found vulkan-compatible gpu:' in raw.text.lower():
                         found = raw.text.partition('GPU:')[2]
-                        facts['gpu'] = found.split(' running on')[0].strip(" '")
-                        if m := re.search(r'running on driver (\S+)', found):
-                            facts['gpu_driver'] = m[1]
+                        name = found.split(' running on')[0].strip(" '")
+                        m = re.search(r'running on driver (\S+)', found)
+                        gpus[name] = m[1] if m else None
+                    elif raw.channel == 'CFG' and (m := re.search(r"Default GPU: '([^']+)'", raw.text)):
+                        default_gpu = m[1]
                     if (
                         raw.channel == 'ppu_loader'
                         and 'executable hash' in raw.text.lower()
@@ -267,6 +303,16 @@ def log_index(path):
                 raise ValueError('Log changed during indexing. Retry after capture finishes.')
             db.executemany('INSERT INTO raw VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', batch)
             facts.pop('_section', None)
+            # The GPU RPCS3 used: the config's Adapter, else its default, else the only one it found. RPCS3 lists every
+            # Vulkan device, so on a laptop the last one listed is often the integrated GPU it does not use.
+            used = facts.pop('_adapter', None) or default_gpu or (next(iter(gpus)) if len(gpus) == 1 else None)
+            if used or gpus:
+                facts['gpu'] = used or list(gpus)[-1]
+                if gpus.get(facts['gpu']):
+                    facts['gpu_driver'] = gpus[facts['gpu']]
+                others = [g for g in gpus if g != facts['gpu']]
+                if others:
+                    facts['gpu_others'] = ', '.join(others) + ' (listed by RPCS3, not used)'
             if found := ports[True] or ports[False]:
                 facts['Pads'] = pads(found)
             detect.finish(last or 0)
