@@ -529,10 +529,10 @@
       {"run": ["disc", "--contents"], "online": "disc", "expect": [
         {"header": {"contents.kind": "iso", "contents.encryption": "NONE", "contents.checked": 39, "contents.same": 39, "verdict": {"has": "all 39 read match the disc's bytes (MD5)."}}}]}]},
 
-    {"id": "P2.39", "title": "a run with nothing wrong: FIFA 15 on its first boot, played 24 minutes and closed by the player; compiles= counts what RPCS3 compiled and when (the early stutter), frames= says the game drew though its frames cannot be counted, ended= says the player closed it and the game quit by itself, the compiler workers are not quiet threads, the RSX wait at shutdown is marked, and known_issues says the log shows no fault instead of pointing to an RPCS3 bug; other endings read right (ProStreet closed, Blitz's menu not answering in time, Armored Core 4 frozen by RPCS3)", "steps": [
+    {"id": "P2.39", "title": "a run with nothing wrong: FIFA 15 on its first boot, played 24 minutes and closed by the player; compiles= counts what RPCS3 compiled and when (the early stutter) and what it loaded from its cache (a first boot or not: Blitz and case 8 were not), frames= says the game drew though its frames cannot be counted, ended= says the player closed it and the game quit by itself, the compiler workers are not quiet threads, the RSX wait at shutdown is marked, and known_issues says the log shows no fault instead of pointing to an RPCS3 bug; other endings read right (ProStreet closed, Blitz's menu not answering in time, Armored Core 4 frozen by RPCS3)", "steps": [
       {"run": ["log", "index", "{fifa_smooth}"]},
       {"run": ["log", "summary"], "expect": [
-        {"header": {"compiles": {"prefix": "PPU code modules: 311 compiled 0:06–1:24, 90% by 1:16, 0 in the last 10 minutes; SPU code blocks: 25,837 compiled 1:40–25:23, 90% by 3:22, 12 in the last 10 minutes; shaders: 276 compiled 1:46–24:43, 90% by 5:33, 1 in the last 10 minutes. "},
+        {"header": {"compiles": {"prefix": "PPU code modules: 311 compiled 0:06–1:24, 90% by 1:16, 0 in the last 10 minutes, 10 loaded from RPCS3's cache; SPU code blocks: 25,837 compiled 1:40–25:23, 90% by 3:22, 12 in the last 10 minutes; shaders: 276 compiled 1:46–24:43, 90% by 5:33, 1 in the last 10 minutes. Most PPU modules were compiled, not loaded from the cache: the first boot of this game on this RPCS3"},
                     "frames": {"has": "so this game presents its frames another way and the log cannot count them (RSX compiled 276 shaders for it, the last at 24:42, so it drew at least until then)"},
                     "ended": {"prefix": "the player stopped the game from RPCS3 at 26:00.821 [line 156111], and the game took the exit request and quit by itself at 26:03.481 [line 156862] (status 0)"}}},
         {"header": {"known_issues": {"has": "This log shows no fault: no fatal error, no missing game files, none of the checks (damaged dump, license, firmware, caches, saves, hooked tools), and the game quit by itself when the player stopped it (ended=), so it was still running then."}}},
@@ -551,7 +551,12 @@
       {"run": ["log", "index", "{kex_menu}"]},
       {"run": ["log", "summary"], "expect": [
         {"header": {"ended": {"prefix": "the player stopped the game from RPCS3 at 1:56.733 [line 28699]; it did not quit in time, so RPCS3 ended it at 2:03.025 [line 28856]"}}},
-        {"header": {"known_issues": {"lacks": "This log shows no fault"}}}]},
+        {"header": {"known_issues": {"lacks": "This log shows no fault"}}},
+        {"header": {"compiles": {"prefix": "PPU code modules: none compiled, 79 loaded from RPCS3's cache; SPU code blocks: 6 compiled 1:56–1:57; shaders: 1 compiled 1:53–1:54. Every PPU module came from the cache: not a first boot."}}},
+        {"header": {"compiles": {"lacks": "Many compiles early"}}}]},
+      {"run": ["log", "index", "{ac4_0530}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"compiles": "PPU code modules: none compiled, 154 loaded from RPCS3's cache. Every PPU module came from the cache: not a first boot. Nothing was compiled, so slowness in this run did not come from compiling."}}]},
       {"run": ["log", "index", "{ac4_truncated}"]},
       {"run": ["log", "summary"], "expect": [
         {"header": {"ended": {"prefix": "RPCS3 stopped emulation itself at 0:07.677 [line 24535]"}}}]}]},

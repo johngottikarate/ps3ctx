@@ -12,7 +12,11 @@ on 2026-12-08, and 0.9.0 is on GitHub as a pre-release.
 
 Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has no real dump with a deadlock among the game's locks yet; when a game freezes that way, its Log All dump becomes a check.
 
-### Closed in this round (a run with nothing wrong: FIFA 15)
+### Closed in this round (from case 9, run 29, 10/10, no raw-log reads)
+
+- **A first boot or not.** The run searched the log four times (`cache`, `spu.dat`, `SPU: Loaded`, `Found 0`) to prove the cache had been empty. `compiles=` now counts the PPU modules RPCS3 loaded from its cache and says whether the run was a first boot. RPCS3 also precompiles SPU code on `SPU Worker N` threads, which `quiet` now leaves out with the other compiler pools.
+
+### Closed before it (a run with nothing wrong: FIFA 15)
 
 Found while preparing case 9, the first case whose right answer is that nothing went wrong: FIFA 15 on its first boot on the official build, stuttering at first and smooth later, closed by its player after 24 minutes.
 

@@ -39,9 +39,10 @@ COMPILES = {
     'RSX': (re.compile(r'^Program compiled successfully'), 'shaders'),
 }
 COMPILE_LATE = 600  # seconds at the end of the log whose compiles are counted apart
-# RPCS3's compiler worker pools (PPUW.1.3, SPUW.4, RSX.W11): they log only while compiling, so their silence
-# means there was nothing left to compile, not a stall.
-COMPILER_POOL = re.compile(r'^(?:PPUW|SPUW|RSX\.W)[.\d]')
+PPU_LOADED = re.compile(r'^LLVM: Loaded module')  # a PPU code module taken from RPCS3's cache, not compiled
+# RPCS3's compiler worker pools (PPUW.1.3, SPUW.4, RSX.W11, and SPU Worker 2, which precompiles SPU code): they
+# log only while compiling, so their silence means there was nothing left to compile, not a stall.
+COMPILER_POOL = re.compile(r'^(?:(?:PPUW|SPUW|RSX\.W)[.\d]|SPU Worker \d)')
 # A hang in the syscall stats: calls that ran at least STOP_RATE per second just before, then not once
 # through the end of the log (at least STOP_AFTER usage intervals).
 STOP_RATE, STOP_AFTER = 1.0, 2
@@ -280,6 +281,7 @@ class Detector:
         self.missing = {}  # game path -> first row that did not find it
         self.notes = {}  # note id -> [row, count, text, kind]
         self.compiled = {channel: Counter() for channel in COMPILES}  # channel -> {whole second: compiles}
+        self.ppu_loaded = 0  # PPU code modules loaded from RPCS3's cache
         self.ending = dict.fromkeys(('request', 'no_react', 'exit', 'stopping', 'frozen'))  # first row of each
         self.last_save_dir = None  # (row, dirName) of the latest cellSaveData call
         self.ram_high = False
@@ -854,6 +856,8 @@ class Detector:
         msg = row.text
         if row.channel in COMPILES and COMPILES[row.channel][0].match(msg):
             self.compiled[row.channel][int(row.gtime)] += 1
+        elif row.channel == 'PPU' and PPU_LOADED.match(msg):
+            self.ppu_loaded += 1
         if row.thread and (call := CALL.match(msg)):
             self.loop(row, identity, call[1])
         self.network(row, identity)
@@ -1114,13 +1118,33 @@ class Detector:
             if end - COMPILE_LATE > min(seconds):
                 text += f', {late:,} in the last {COMPILE_LATE // 60} minutes'
             parts.append(text)
-        if parts:
-            self.facts['compiles'] = (
-                '; '.join(parts)
-                + ". RPCS3 compiles a game's code and shaders the first time the game uses them, which slows loading "
-                'and can make the game stutter while it happens; it keeps them in its cache, so later boots compile '
-                'only what is new. Many compiles early and few later is a first boot, not a fault.'
+        ppu, loaded = sum(self.compiled['PPU'].values()), self.ppu_loaded
+        if loaded and ppu:
+            parts[0] += f", {loaded:,} loaded from RPCS3's cache"
+        elif loaded:
+            parts.insert(0, f"PPU code modules: none compiled, {loaded:,} loaded from RPCS3's cache")
+        if not parts:
+            return
+        if ppu > loaded:
+            boot = (
+                ' Most PPU modules were compiled, not loaded from the cache: the first boot of this game on this '
+                'RPCS3 (or since its cache was cleared or RPCS3 updated).'
             )
+        elif loaded and not ppu:
+            boot = ' Every PPU module came from the cache: not a first boot.'
+        else:
+            boot = ''
+        if len(parts) == 1 and not ppu:
+            note = ' Nothing was compiled, so slowness in this run did not come from compiling.'
+        else:
+            note = (
+                " RPCS3 compiles a game's code and shaders the first time the game uses them, which slows loading "
+                'and can make the game stutter while it happens; it keeps them in its cache, so later boots compile '
+                'only what is new.'
+            )
+            if ppu > loaded:
+                note += ' Many compiles early and few later is a first boot, not a fault.'
+        self.facts['compiles'] = '; '.join(parts) + '.' + boot + note
 
     def missing_parts(self):
         """A numbered part of a split game file (name.001) the game could not find, after it had read the part before

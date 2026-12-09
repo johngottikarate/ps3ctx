@@ -275,6 +275,8 @@ class LogTests(unittest.TestCase):
             lines.append(f'·! 0:00:{1 + n:02d}.000000 {{PPUW.1.2}} PPU: LLVM: Compiling module /cache/m{n}.obj')
         for n in range(30):
             lines.append(f'·S 0:00:{30 + n:02d}.000000 {{SPUW.3}} SPU: New SPU block compiled successfully (size=4)')
+            lines.append(f'·S 0:00:{30 + n:02d}.500000 {{SPU Worker 2}} SPU: Precompiling fallthrough to 0x{n:x}')
+        lines.append('·! 0:00:00.500000 {PPUW.1.2} PPU: LLVM: Loaded module #1 m.obj')
         for n in range(3):
             lines.append(f'·! 0:01:{n:02d}.000000 {{RSX.W1}} RSX: Program compiled successfully')
         for n in range(80):
@@ -292,9 +294,11 @@ class LogTests(unittest.TestCase):
         header = query('log', 'summary')['header']
         self.assertTrue(
             header['compiles'].startswith(
-                'PPU code modules: 25 compiled 0:01–0:26, 90% by 0:24, 0 in the last 10 minutes; '
+                'PPU code modules: 25 compiled 0:01–0:26, 90% by 0:24, 0 in the last 10 minutes, '
+                "1 loaded from RPCS3's cache; "
                 'SPU code blocks: 31 compiled 0:30–12:01, 90% by 0:58, 1 in the last 10 minutes; '
-                'shaders: 3 compiled 1:00–1:03, 0 in the last 10 minutes.'
+                'shaders: 3 compiled 1:00–1:03, 0 in the last 10 minutes. Most PPU modules were compiled, not '
+                'loaded from the cache: the first boot'
             ),
             header['compiles'],
         )
@@ -305,7 +309,23 @@ class LogTests(unittest.TestCase):
         self.assertIn('RSX compiled 3 shaders for it, the last at 1:02, so it drew at least until then', header['frames_per_interval'])
         # The compiler workers' silence is not a stall.
         self.assertEqual(
-            {r['thread'] for r in query('quiet')['results']} & {'PPUW.1.2', 'SPUW.3', 'RSX.W1'}, set()
+            {r['thread'] for r in query('quiet')['results']} & {'PPUW.1.2', 'SPUW.3', 'RSX.W1', 'SPU Worker 2'}, set()
+        )
+        # A later boot: every PPU module from the cache and nothing else compiled.
+        log.write_text(
+            '\n'.join([
+                'Current Time: 2026-04-01T12:00:00',
+                '·! 0:00:01.000000 {PPUW.1.2} PPU: LLVM: Loaded module #1 m.obj',
+                '·! 0:00:01.100000 {PPUW.1.2} PPU: LLVM: Loaded module #2 n.obj',
+                '·! 0:00:30.000000 {Performance Sensor} PERF: sample',
+            ]),
+            encoding='utf-8',
+        )
+        query('log', 'index', str(log))
+        self.assertEqual(
+            query('log', 'summary')['header']['compiles'],
+            "PPU code modules: none compiled, 2 loaded from RPCS3's cache. Every PPU module came from the cache: not "
+            'a first boot. Nothing was compiled, so slowness in this run did not come from compiling.',
         )
 
     def test_how_the_run_ended(self):
