@@ -280,3 +280,7 @@
 **Jonny** — **First runs on Linux and macOS** · 2026-12-08 23:22 -06:00 US Central
 
 **Jonny** — The new workflow's first Linux and macOS runs failed one test: a folder copy's path there starts with /, which `disc --contents` took for RPCS3's virtual ISO device. Fixed (only /vfsv0_ is that device), and user names in /home/name and /Users/name paths are now masked like C:\Users\name. Failing tests now show as annotations on the run, readable without its logs. All five runs (Windows and Linux on Python 3.10 and 3.13, macOS on 3.13) pass. Jonny made the repository public.
+
+**Jonny** — **A run with nothing wrong (FIFA 15)** · 2026-12-09 03:24 -06:00 US Central
+
+**Jonny** — Jonny played FIFA 15 on the official build for 24 minutes (its first boot: slow at first, then smooth) for case 9, the first case whose right answer is that nothing went wrong. Reading it showed four ways the tool could suggest a problem: `frames=` said the game may never have rendered, `quiet` listed 17 compiler workers as quiet threads, nothing tied the early stutter to compiling, and nothing said the player closed the game. Added `compiles=` (summary and `perf`) and `ended=`; `frames=` gives the shaders RSX compiled and the last one's time; compiler pools are left out of `quiet`; an RSX wait while RPCS3 stops emulation is marked. P2.39 checks them on the FIFA log and the endings of three others; nine mutations are caught. 73 synthetic tests, 71 real-file checks.

@@ -1280,6 +1280,8 @@ def run(args):
             header.update(facts)
         if args.command == 'perf':
             header.update(ram_total_mb=facts.get('ram_total_mb'), ram_peak_mb=facts.get('ram_peak_mb'), ram=RAM_SCOPE)
+            if facts.get('compiles'):
+                header['compiles'] = facts['compiles']
         header['anchor_origin'] = base.isoformat() if base else None
         if getattr(args, 'action', None) == 'summary' and (hint := known_issues(facts)):
             from .issues import fatal_place

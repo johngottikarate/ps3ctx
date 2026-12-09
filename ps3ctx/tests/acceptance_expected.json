@@ -19,6 +19,7 @@
     "kex_frozen": {"name": "blitz-kernel-explorer-frozen-spu1300-20261208.log", "sha1": "dafb3e68da8c548e99744ec15ba05cfa8150272f"},
     "ac4_truncated": {"name": "armoredcore4-truncated-app001-20261208.log", "sha1": "0dd46b5cfa1547830e136bb5e626ce22baf9ff2f"},
     "ac4_changed_dump": {"name": "se_menu.mwb", "sha1": "3f5061981fd3a1c9dbe43a5175a7d8d9014efc7b", "up": 4},
+    "fifa_smooth": {"name": "fifa15-smooth-20261209.log", "sha1": "42cd05e303a00ca2bdc6780ef61282d9b2410222"},
     "drain_0646": {"name": "freeze-20261206-0646-racefix.log", "sha1": "499d191d0b3eafef1ffbf4933e2c782bbdde481a"},
     "watchdog_0330": {"name": "freeze-watchdogoff-20261206-0330.log", "sha1": "a7f3c628f11652cf20440fbb2ab87091e8942ea8"},
     "join_freeze": {"name": "join-freeze-20261206-210519.log", "sha1": "50d32376326b35c39facac37dc1d06adbd8c3cd8"},
@@ -268,7 +269,7 @@
     {"id": "P2.19", "title": "a silent hang in a game other than Blitz (Saints Row 2): frames unknown, not zero; the calls that stopped and the ones that kept going; the game's own messages; pinned cores", "steps": [
       {"run": ["log", "index", "{saints_1631}"]},
       {"run": ["log", "summary"], "expect": [
-        {"header": {"title": "Saints Row 2", "serial": "BLUS30201", "frames_per_interval": "unknown: sys_rsx_context_attribute, the frame counter, never reached 30 calls per 10 s (peak 2), so this game does not present frames through it or never rendered"}}]},
+        {"header": {"title": "Saints Row 2", "serial": "BLUS30201", "frames_per_interval": "unknown: sys_rsx_context_attribute, the frame counter, never reached 30 calls per 10 s (peak 2), so this game presents its frames another way and the log cannot count them (RSX compiled 643 shaders for it, the last at 6:04, so it drew at least until then)"}}]},
       {"run": ["rate"], "expect": [
         {"where": {"type": "usage"}, "count": 1},
         {"row": {"type": "usage", "gtime": {"~": 371.009, "tol": 0.001}, "line": 143215,
@@ -427,7 +428,7 @@
         {"row": {"type": "rate", "fields.counter": "unverified", "summary": {"has": "frames unknown / "}}}]},
       {"run": ["log", "index", "{ac4_1207}"]},
       {"run": ["log", "summary"], "expect": [
-        {"header": {"frames_per_interval": "unknown: sys_rsx_context_attribute, the frame counter, reached 30 calls per 10 s in only 9 of 104 intervals, in bursts (peak 594), so this game does not present frames through it or never rendered"}}]},
+        {"header": {"frames_per_interval": "unknown: sys_rsx_context_attribute, the frame counter, reached 30 calls per 10 s in only 9 of 104 intervals, in bursts (peak 594), so this game presents its frames another way and the log cannot count them (RSX compiled 708 shaders for it, the last at 16:49, so it drew at least until then)"}}]},
       {"run": ["rate", "--full"], "expect": [
         {"where": {"type": "rate", "fields.flag": "zero"}, "count": 0}]}]},
     {"id": "P2.29", "title": "the negative control (Armored Core 4 with a split map file missing): the missing part named with the fatal error, probes left out, the fault's likely instruction and text registers, a self-fatal worded as such, and known-issue wording that does not push toward a match", "steps": [
@@ -527,6 +528,30 @@
         {"header": {"verdict": {"has": "--contents compares them"}}}]},
       {"run": ["disc", "--contents"], "online": "disc", "expect": [
         {"header": {"contents.kind": "iso", "contents.encryption": "NONE", "contents.checked": 39, "contents.same": 39, "verdict": {"has": "all 39 read match the disc's bytes (MD5)."}}}]}]},
+
+    {"id": "P2.39", "title": "a run with nothing wrong: FIFA 15 on its first boot, played 24 minutes and closed by the player; compiles= counts what RPCS3 compiled and when (the early stutter), frames= says the game drew though its frames cannot be counted, ended= says the player closed it and the game quit by itself, the compiler workers are not quiet threads, and the RSX wait at shutdown is marked; other endings read right (ProStreet closed, Blitz's menu not answering in time, Armored Core 4 frozen by RPCS3)", "steps": [
+      {"run": ["log", "index", "{fifa_smooth}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"compiles": {"prefix": "PPU code modules: 311 compiled 0:06–1:24, 90% by 1:16, 0 in the last 10 minutes; SPU code blocks: 25,837 compiled 1:40–25:23, 90% by 3:22, 12 in the last 10 minutes; shaders: 276 compiled 1:46–24:43, 90% by 5:33, 1 in the last 10 minutes. "},
+                    "frames": {"has": "so this game presents its frames another way and the log cannot count them (RSX compiled 276 shaders for it, the last at 24:42, so it drew at least until then)"},
+                    "ended": {"prefix": "the player stopped the game from RPCS3 at 26:00.821 [line 156111], and the game took the exit request and quit by itself at 26:03.481 [line 156862] (status 0)"}}}]},
+      {"run": ["quiet"], "expect": [
+        {"where": {"thread": {"prefix": "PPUW"}}, "count": 0},
+        {"where": {"thread": {"prefix": "SPUW"}}, "count": 0},
+        {"row": {"thread": "main_thread", "summary": "thread went quiet"}}]},
+      {"run": ["perf"], "expect": [
+        {"header": {"compiles": {"prefix": "PPU code modules: 311 compiled"}}}]},
+      {"run": ["timeline", "--type", "gpu"], "expect": [
+        {"row": {"line": 156991, "summary": {"has": "(while RPCS3 was stopping emulation: it waits for each thread to end)"}}}]},
+      {"run": ["log", "index", "{prostreet_1518}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"ended": {"prefix": "the player stopped the game from RPCS3 at 13:54.222 [line 69415], and the game took the exit request and quit by itself at 13:54.785 [line 69471] (status 0)"}}}]},
+      {"run": ["log", "index", "{kex_menu}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"ended": {"prefix": "the player stopped the game from RPCS3 at 1:56.733 [line 28699]; it did not quit in time, so RPCS3 ended it at 2:03.025 [line 28856]"}}}]},
+      {"run": ["log", "index", "{ac4_truncated}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"ended": {"prefix": "RPCS3 stopped emulation itself at 0:07.677 [line 24535]"}}}]}]},
 
     {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
       {"run": ["index", "{eboot}"]},

@@ -12,7 +12,16 @@ on 2026-12-08, and 0.9.0 is on GitHub as a pre-release.
 
 Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has no real dump with a deadlock among the game's locks yet; when a game freezes that way, its Log All dump becomes a check.
 
-### Closed in this round (a damaged file of the right size)
+### Closed in this round (a run with nothing wrong: FIFA 15)
+
+Found while preparing case 9, the first case whose right answer is that nothing went wrong: FIFA 15 on its first boot on the official build, stuttering at first and smooth later, closed by its player after 24 minutes.
+
+- **Why a first boot stutters.** No tool counted what RPCS3 compiled. `compiles=` now does (PPU modules, SPU blocks, shaders, each with when 90% were done and how many came late), and says a first boot looks like that.
+- **How the run ended.** Nothing said the player closed the game and it quit by itself. `ended=` now says how every run ended, and an RSX wait while RPCS3 stops emulation is marked as part of stopping.
+- **Frames that cannot be counted.** `frames=` said such a game may never have rendered, even after 24 minutes of play. It now gives the shaders RSX compiled and the last one's time.
+- **Compiler workers as quiet threads.** `quiet` listed 17 of RPCS3's PPU compiler workers as threads that went quiet through the end of the log. Compiler pools are left out now.
+
+### Closed before it (a damaged file of the right size)
 
 - **Damaged bytes.** The size check could not see a file of the right size with other bytes. The IRD lists every disc file's MD5; `disc --contents` now reads the dump (folder copy or decrypted ISO) and compares them, for the files the game opened or every file. A test dump with 4 KB zeroed in one sound file is named with both MD5s; the real Armored Core 4 folder copy (all 9,900 files), its 73 opened files and Saints Row 2's ISO match, and an encrypted ISO is left alone with a reason instead of reported as damaged.
 

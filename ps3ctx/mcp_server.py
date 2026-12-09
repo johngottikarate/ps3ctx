@@ -50,6 +50,9 @@ the game probing for an optional file. It also compares the size of every disc f
 disc's: a file cut short reads with no error in the log and fails the game later; with contents it reads the \
 dump and compares each file's MD5 with the disc's (a file of the right size with damaged bytes). It needs network \
 use on.
+- "Was it slow, or did it stutter?": log_summary's compiles= line counts the PPU code, SPU code and shaders RPCS3 \
+compiled and when. Many early and few later is a first boot: RPCS3 caches them, so later boots compile only what is \
+new. perf has CPU and RAM. frames= gives frames per interval where the log can count them.
 - "What is this address?": at or fn (functions, imports and strings are named where the image knows them).
 - Network: net_summary, net_changes, and timeline (it joins the capture to the log on one clock).
 - "Is it a known bug?" comes last. Find the cause from the log's own evidence first (fatal=, the missing files, \
@@ -378,7 +381,7 @@ TOOLS = [
         'CPU and RAM samples from RPCS3\'s Performance Sensor about every 10 s (with the cores at 90% or more, '
         'or the busiest core: a pinned core with the game stopped means a thread is spinning), and ram-high when RAM '
         'passes 95% of the PC\'s total (re-armed below 90%). The sensor\'s RAM is the whole PC\'s memory in use (all '
-        'programs), not RPCS3\'s own. The header gives ram_total_mb and ram_peak_mb. Without full, a long log shows '
+        'programs), not RPCS3\'s own. The header gives ram_total_mb and ram_peak_mb, and compiles (what RPCS3 compiled and when: the usual cause of a slow first boot). Without full, a long log shows '
         'about 30 evenly spaced samples plus every ram-high and the peak.',
         WINDOW,
         lambda a: ['perf', *window_args(a)],

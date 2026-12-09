@@ -268,6 +268,72 @@ class LogTests(unittest.TestCase):
                     self.assertIn('in bursts', header)
                     self.assertEqual(zeros, [])
 
+    def test_compiles_on_a_first_boot(self):
+        # RPCS3's compiler workers log only while compiling: many compiles early, a few later, then silence.
+        lines = ['Current Time: 2026-04-01T12:00:00']
+        for n in range(25):
+            lines.append(f'·! 0:00:{1 + n:02d}.000000 {{PPUW.1.2}} PPU: LLVM: Compiling module /cache/m{n}.obj')
+        for n in range(30):
+            lines.append(f'·S 0:00:{30 + n:02d}.000000 {{SPUW.3}} SPU: New SPU block compiled successfully (size=4)')
+        for n in range(3):
+            lines.append(f'·! 0:01:{n:02d}.000000 {{RSX.W1}} RSX: Program compiled successfully')
+        for n in range(80):
+            lines.append(f'·W 0:{n // 6:02d}:{n % 6 * 10:02d}.500000 {{PPU[0x1] Thread (game) [0x10]}} TEST: sample')
+        lines.append('·S 0:12:00.000000 {SPUW.3} SPU: New SPU block compiled successfully (size=4)')
+        for n in range(4):
+            time = 10 * (n + 1)
+            lines.append(f'·! 0:{time // 60:02d}:{time % 60:02d}.900000 {{PPU Syscall Usage Thread}} PPU: Usage')
+            lines.append('  ⁂ sys_rsx_context_attribute [2]')
+        lines.append('·! 0:13:20.000000 {Performance Sensor} PERF: sample')
+        lines.sort(key=lambda line: line.split()[1] if line.startswith('·') else '')
+        log = self.path / 'compiles.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        header = query('log', 'summary')['header']
+        self.assertTrue(
+            header['compiles'].startswith(
+                'PPU code modules: 25 compiled 0:01–0:26, 90% by 0:24, 0 in the last 10 minutes; '
+                'SPU code blocks: 31 compiled 0:30–12:01, 90% by 0:58, 1 in the last 10 minutes; '
+                'shaders: 3 compiled 1:00–1:03, 0 in the last 10 minutes.'
+            ),
+            header['compiles'],
+        )
+        self.assertIn('first boot, not a fault', header['compiles'])
+        self.assertEqual(query('perf')['header']['compiles'], header['compiles'])
+        # The frame counter is unknown, but the shaders show the game was drawing.
+        self.assertIn('presents its frames another way', header['frames_per_interval'])
+        self.assertIn('RSX compiled 3 shaders for it, the last at 1:02, so it drew at least until then', header['frames_per_interval'])
+        # The compiler workers' silence is not a stall.
+        self.assertEqual(
+            {r['thread'] for r in query('quiet')['results']} & {'PPUW.1.2', 'SPUW.3', 'RSX.W1'}, set()
+        )
+
+    def test_how_the_run_ended(self):
+        request = '·! 0:00:20.000000 SYS: Requesting game to exit...'
+        quit = '·W 0:00:21.000000 {PPU[0x1000000] Thread (main_thread) [0x10]} sys_process: _sys_process_exit(status=0, arg2=0x0)'
+        late = '·E 0:00:26.000000 SYS: The game did not react to the exit request in time. Terminating manually...'
+        stop = '·! 0:00:26.100000 SYS: Stopping emulator...'
+        sleepy = '·E 0:00:26.200000 {Emulation Join Thread} RSX: Thread [rsx::thread] is too sleepy. Waiting for it 20000us already!'
+        frozen = '·F 0:00:15.000000 {PPU[0x1000000] Thread (main_thread) [0x10]} SYS: Emulation has been frozen! You can'
+        for name, lines, expected in [
+            ('closed', [request, quit, stop, sleepy], 'the player stopped the game from RPCS3 at 0:20.000 [line 3], and the game took the exit request and quit by itself at 0:21.000 [line 4] (status 0)'),
+            ('no-react', [request, late, stop], 'the player stopped the game from RPCS3 at 0:20.000 [line 3]; it did not quit in time, so RPCS3 ended it at 0:26.000 [line 4]'),
+            ('frozen', [frozen, stop], 'RPCS3 stopped emulation itself at 0:15.000 [line 3]'),
+            ('stopped', [stop], 'RPCS3 stopped emulation at 0:26.100 [line 3], with no exit request logged before it'),
+            ('cut', [], 'the log ends at 0:30.000 with no stop or exit logged'),
+        ]:
+            with self.subTest(name):
+                log = self.path / f'{name}.txt'
+                body = ['Current Time: 2026-04-01T12:00:00', '·! 0:00:00.400000 SYS: Title: Some Game', *lines]
+                body.append('·! 0:00:30.000000 {Performance Sensor} PERF: sample')
+                log.write_text('\n'.join(body), encoding='utf-8')
+                query('log', 'index', str(log))
+                ended = query('log', 'summary')['header']['ended']
+                self.assertTrue(ended.startswith(expected), ended)
+                if name == 'closed':
+                    gpu = query('timeline', '--type', 'gpu')['results'][0]['summary']
+                    self.assertTrue(gpu.endswith('(while RPCS3 was stopping emulation: it waits for each thread to end)'))
+
     def test_bursty_thread_silent_through_end(self):
         log = self.path / 'quiet.txt'
         lines = []

@@ -31,6 +31,17 @@ TTY_EVENTS = 500  # cap per log; the rest are counted, not stored
 # in every interval, the count says nothing about frames.
 FRAME_TRUST = 30
 FRAME_STEADY = 3
+# What RPCS3 compiles while a game runs, by log channel: a game's PPU code modules before it starts, then its SPU
+# code and shaders the first time it uses them. Each is cached, so a later boot compiles only what is new.
+COMPILES = {
+    'PPU': (re.compile(r'^LLVM: Compiling module'), 'PPU code modules'),
+    'SPU': (re.compile(r'^(?:\[0x[0-9a-fA-F]+\] )?New SPU block compiled'), 'SPU code blocks'),
+    'RSX': (re.compile(r'^Program compiled successfully'), 'shaders'),
+}
+COMPILE_LATE = 600  # seconds at the end of the log whose compiles are counted apart
+# RPCS3's compiler worker pools (PPUW.1.3, SPUW.4, RSX.W11): they log only while compiling, so their silence
+# means there was nothing left to compile, not a stall.
+COMPILER_POOL = re.compile(r'^(?:PPUW|SPUW|RSX\.W)[.\d]')
 # A hang in the syscall stats: calls that ran at least STOP_RATE per second just before, then not once
 # through the end of the log (at least STOP_AFTER usage intervals).
 STOP_RATE, STOP_AFTER = 1.0, 2
@@ -238,6 +249,12 @@ def usage_blocks(db):
     return blocks
 
 
+def clock(t):
+    """Game time as M:SS, for spans where milliseconds say nothing."""
+    t = int(t)
+    return f'{t // 60}:{t % 60:02}'
+
+
 def stamp(t):
     ms = round(t * 1000)
     return f'{ms // 60000}:{ms // 1000 % 60:02}.{ms % 1000:03}'
@@ -262,6 +279,8 @@ class Detector:
         self.opened_paths = {}  # path -> (first open row, last open row)
         self.missing = {}  # game path -> first row that did not find it
         self.notes = {}  # note id -> [row, count, text, kind]
+        self.compiled = {channel: Counter() for channel in COMPILES}  # channel -> {whole second: compiles}
+        self.ending = dict.fromkeys(('request', 'no_react', 'exit', 'stopping', 'frozen'))  # first row of each
         self.last_save_dir = None  # (row, dirName) of the latest cellSaveData call
         self.ram_high = False
         self.sample = None
@@ -452,6 +471,8 @@ class Detector:
             )
 
     def quiet(self, identity, last, recent, buckets, until, *, through_end=False):
+        if COMPILER_POOL.match(last.thread or ''):
+            return
         if len(recent) < 20 or last.gtime - recent[0] > 30 or until - last.gtime < 10:
             return
         occupied = {int((last.gtime - t) // 5) for bucket in buckets for t in bucket if 0 <= last.gtime - t < 30}
@@ -831,6 +852,8 @@ class Detector:
             self.activity[identity] = row, recent, buckets
             self.last_other[identity] = max(row.gtime, self.last_other.get(identity, 0))
         msg = row.text
+        if row.channel in COMPILES and COMPILES[row.channel][0].match(msg):
+            self.compiled[row.channel][int(row.gtime)] += 1
         if row.thread and (call := CALL.match(msg)):
             self.loop(row, identity, call[1])
         self.network(row, identity)
@@ -897,7 +920,11 @@ class Detector:
             state[2] = row.gtime
         low = msg.lower()
         if 'vulkan device lost' in low or ('rsx::thread' in low and 'too sleepy' in low):
-            self.emit('gpu', row, msg, what='device-lost' if 'device lost' in low else 'rsx-sleepy')
+            text = msg
+            if self.ending['stopping'] and 'too sleepy' in low:
+                text += ' (while RPCS3 was stopping emulation: it waits for each thread to end)'
+            self.emit('gpu', row, text, what='device-lost' if 'device lost' in low else 'rsx-sleepy')
+        self.track_ending(row, msg, low)
         if any(
             s in low
             for s in (
@@ -1004,16 +1031,96 @@ class Detector:
                 f'reached {FRAME_TRUST} calls per 10 s in only {len(hits)} of {len(values)} intervals, '
                 f'in bursts (peak {peak:g})'
             )
-        note = (
-            f'unknown: sys_rsx_context_attribute, the frame counter, {why}, '
-            'so this game does not present frames through it or never rendered'
-        )
+        shaders = self.compiled['RSX']
+        if shaders:
+            drew = (
+                'so this game presents its frames another way and the log cannot count them (RSX compiled '
+                f'{sum(shaders.values())} shaders for it, the last at {clock(max(shaders))}, so it drew at least until then)'
+            )
+        else:
+            drew = 'so this game does not present frames through it or never rendered'
+        note = f'unknown: sys_rsx_context_attribute, the frame counter, {why}, {drew}'
         self.facts['frames'] = note
         self.db.execute(
             "UPDATE events SET summary=printf('frames unknown / %.2fs (counter does not track frames in this game)', "
             "json_extract(fields,'$.elapsed')), fields=json_set(fields,'$.frames',NULL,'$.flag','','$.counter','unverified') "
             "WHERE type='rate' AND json_extract(fields,'$.baseline') IS NULL"
         )
+
+    def track_ending(self, row, msg, low):
+        """The lines that say how emulation ended: the player's stop, the game's own exit, RPCS3 freezing it."""
+        if row.channel == 'SYS' and msg.startswith('Requesting game to exit'):
+            kind = 'request'
+        elif 'did not react to the exit request' in low:
+            kind = 'no_react'
+        elif row.channel == 'sys_process' and msg.startswith(('_sys_process_exit(', 'sys_process_exit(')):
+            kind = 'exit'
+        elif row.channel == 'SYS' and msg.startswith('Stopping emulator'):
+            kind = 'stopping'
+        elif FROZEN in msg:
+            kind = 'frozen'
+        else:
+            return
+        if self.ending[kind] is None:
+            self.ending[kind] = row
+
+    def ended(self, last):
+        """How the run ended, so a run that ended normally is not read as a freeze, and the reverse."""
+        e = self.ending
+        at = lambda row: f'{stamp(row.gtime)} [line {row.line}]'  # noqa: E731
+        if e['frozen']:
+            text = f'RPCS3 stopped emulation itself at {at(e["frozen"])} (fatal= gives the error before it)'
+        elif e['request'] and e['exit'] and e['exit'].gtime >= e['request'].gtime:
+            status = re.search(r'status=(0x[0-9a-fA-F]+|-?\d+)', e['exit'].text)
+            text = (
+                f'the player stopped the game from RPCS3 at {at(e["request"])}, and the game took the exit request and '
+                f'quit by itself at {at(e["exit"])}' + (f' (status {status[1]})' if status else '')
+                + ': it was still running and answering the system then'
+            )
+        elif e['request'] and e['no_react']:
+            text = (
+                f'the player stopped the game from RPCS3 at {at(e["request"])}; it did not quit in time, so RPCS3 ended '
+                f'it at {at(e["no_react"])}. Some games never answer the request while running normally, so this '
+                'alone does not show a hang'
+            )
+        elif e['exit']:
+            text = f'the game quit by itself at {at(e["exit"])}'
+        elif e['stopping']:
+            text = f'RPCS3 stopped emulation at {at(e["stopping"])}, with no exit request logged before it'
+        else:
+            text = (
+                f'the log ends at {stamp(last)} with no stop or exit logged: RPCS3 was closed or killed while the game '
+                'ran, or the log was copied while it ran'
+            )
+        self.facts['ended'] = text
+
+    def compiles(self, end):
+        """How much RPCS3 compiled and when: the usual cause of slow loading and stutter on a game's first boots."""
+        parts = []
+        for channel, (_, what) in COMPILES.items():
+            seconds = self.compiled[channel]
+            total = sum(seconds.values())
+            if not total:
+                continue
+            done, most = 0, None
+            for second in sorted(seconds):
+                done += seconds[second]
+                if most is None and done >= 0.9 * total:
+                    most = second + 1
+            late = sum(n for second, n in seconds.items() if second >= end - COMPILE_LATE)
+            text = f'{what}: {total:,} compiled {clock(min(seconds))}–{clock(max(seconds) + 1)}'
+            if most < max(seconds) + 1:
+                text += f', 90% by {clock(most)}'
+            if end - COMPILE_LATE > min(seconds):
+                text += f', {late:,} in the last {COMPILE_LATE // 60} minutes'
+            parts.append(text)
+        if parts:
+            self.facts['compiles'] = (
+                '; '.join(parts)
+                + ". RPCS3 compiles a game's code and shaders the first time the game uses them, which slows loading "
+                'and can make the game stutter while it happens; it keeps them in its cache, so later boots compile '
+                'only what is new. Many compiles early and few later is a first boot, not a fault.'
+            )
 
     def missing_parts(self):
         """A numbered part of a split game file (name.001) the game could not find, after it had read the part before
@@ -1347,6 +1454,8 @@ class Detector:
         if self.tty_dropped:
             self.facts['tty_not_stored'] = self.tty_dropped
         self.frames_trusted()
+        self.compiles(last)
+        self.ended(last)
         self.missing_parts()
         for note, (row, count, text, kind) in self.notes.items():
             self.emit('note', row, f'{kind}: {text}' + (f' (x{count})' if count > 1 else ''), id=note, cause=kind, count=count)
