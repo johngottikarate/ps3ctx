@@ -16,6 +16,7 @@
     "ac4_1207": {"name": "RPCS3-partial.log", "sha1": "75c58e66b131e404469c8429df11bd40459b7efb"},
     "ac4_0530": {"name": "armoredcore4-missingfile-20261208-0530.log", "sha1": "9bb634345f5ff8e102b99fd5f6687a15cef02cb7"},
     "kex_menu": {"name": "blitz-kernel-explorer-menu-20261208.log", "sha1": "05e9193f12bcbff2a0c57bb80248a02eac73ab97"},
+    "kex_frozen": {"name": "blitz-kernel-explorer-frozen-spu1300-20261208.log", "sha1": "dafb3e68da8c548e99744ec15ba05cfa8150272f"},
     "drain_0646": {"name": "freeze-20261206-0646-racefix.log", "sha1": "499d191d0b3eafef1ffbf4933e2c782bbdde481a"},
     "watchdog_0330": {"name": "freeze-watchdogoff-20261206-0330.log", "sha1": "a7f3c628f11652cf20440fbb2ab87091e8942ea8"},
     "join_freeze": {"name": "join-freeze-20261206-210519.log", "sha1": "50d32376326b35c39facac37dc1d06adbd8c3cd8"},
@@ -463,7 +464,7 @@
         {"row": {"type": "kernel", "line": 28382, "summary": {"has": "24 PPU threads (18 SLEEP, 6 STOP), 5 SPU; 0 locks held, 14 threads wait on a kernel object"}}}]},
       {"run": ["kernel"], "expect": [
         {"header": {"title": "Blitz: The League II [BLUS30203]", "line": 28382, "last_line": 28673, "note": null,
-          "verdict.0": {"has": "no deadlock among kernel locks"}, "verdict.1": {"has": "a lock inside RPCS3 itself"},
+          "verdict.0": {"has": "no deadlock among kernel locks"}, "verdict.1": {"has": "a lock inside RPCS3 itself"}, "spu.0.stopped": false,
           "sections.Light Weight Mutexes": 92, "sections.PPU Threads": 24}},
         {"where": {"type": "kernel-thread"}, "count": 24},
         {"where": {"status": "STOP"}, "count": 6},
@@ -472,6 +473,22 @@
         {"row": {"thread": "EndFrame", "waits": {"has": "semaphore 0x96007400"}}}]},
       {"run": ["kernel", "--at", "1:00"], "expect": [
         {"header": {"line": 28382, "note": {"has": "no dump at or before 1:00.000"}}}]}]},
+    {"id": "P2.36", "title": "Kernel Explorer on a frozen game: the Blitz SPU0 freeze's dump names the stopped Raw SPU, a zombie thread and main_thread's sleep loop, with no deadlock", "steps": [
+      {"run": ["log", "index", "{kex_frozen}"]},
+      {"run": ["timeline", "--type", "kernel"], "expect": [
+        {"row": {"type": "kernel", "line": 28414, "summary": {"has": "25 PPU threads (18 SLEEP, 6 STOP, 1 Zombie), 5 SPU; 0 locks held, 14 threads wait on a kernel object; no thread waits on a lock another thread holds; SPU Raw 0x0000000 stopped (0x5[STOP|w])"}}}]},
+      {"run": ["kernel"], "expect": [
+        {"header": {"line": 28414, "last_line": 28706, "verdict.0": {"has": "no deadlock among kernel locks"},
+          "verdict.1": {"prefix": "Stopped SPU threads: Raw 0x0000000 0x5[STOP|w] [line 28681]. STOP in an SPU's state = it has stopped"},
+          "verdict.2": {"has": "a lock inside RPCS3 itself"}, "spu.0.stopped": true, "spu.1.stopped": false,
+          "status_note": {"has": "Zombie = exited and not yet joined"}}},
+        {"header": {"status_note": {"has": "\"0 s\" = it entered that call just now, so it is still running and calling it"}}},
+        {"where": {"type": "kernel-thread"}, "count": 25},
+        {"row": {"thread": "main_thread", "status": "SLEEP", "call": "In func sys_timer_usleep (0 s)", "waits": ""}},
+        {"row": {"thread": "ps3_auto_load_thread", "status": "Zombie", "call": "In func _sys_ppu_thread_exit (46 s)"}},
+        {"row": {"thread": "spu 0 c2", "call": "Last func sys_interrupt_thread_eoi (45.4 s)"}}]},
+      {"run": ["timeline", "--type", "spu-stop"], "expect": [
+        {"row": {"type": "spu-stop", "line": 28335, "summary": {"has": "0x1300 at 0xaba4"}}}]}]},
 
     {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
       {"run": ["index", "{eboot}"]},
@@ -647,6 +664,10 @@
       {"mcp": "kernel", "text": ["Kernel Explorer dump at 1:45.331", "No thread waits on a lock another thread holds: no deadlock among kernel locks in this dump",
         "a lock inside RPCS3 itself", "_gcm_intr_thread 0x1000005 SLEEP 0x224[w|s|mem] In func sys_event_queue_receive (93.8 s); waits on event queue 0x8d006600",
         "Status SLEEP = waiting in a kernel call"]},
-      {"mcp": "kernel", "args": {"at": "1:00"}, "text": ["no dump at or before 1:00.000: this is the first one, after it"]}]}
+      {"mcp": "kernel", "args": {"at": "1:00"}, "text": ["no dump at or before 1:00.000: this is the first one, after it"]}]},
+    {"id": "P5.16", "title": "MCP: the frozen game's Kernel Explorer dump names the stopped SPU", "steps": [
+      {"mcp": "case_open", "case": {"logs": ["{kex_frozen}"]}, "max_seconds": 60, "text": ["current log: blitz-kernel-explorer-frozen-spu1300-20261208.log"]},
+      {"mcp": "kernel", "text": ["No thread waits on a lock another thread holds", "Stopped SPU threads: Raw 0x0000000 0x5[STOP|w] [line 28681]",
+        "timeline types [\"spu-stop\"]", "main_thread 0x1000000 SLEEP 0x224[w|s|mem] In func sys_timer_usleep (0 s)", "Zombie = exited"]}]}
   ]
 }

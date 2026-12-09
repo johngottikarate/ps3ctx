@@ -40,8 +40,15 @@ HOST_LOCKS = (
 )
 HELD = ('mutex', 'lwmutex', 'rwlock')  # kinds with an owner: a waiter on one of these waits for that thread
 STATUS_NOTE = (
-    'Status SLEEP = waiting in a kernel call, RUNNABLE or ONPROC = ready or running, STOP = not started or stopped; '
-    '"In func … (N s)" = the call it is in and for how long, "Last func" = not in a call now.'
+    'Status SLEEP = waiting in a kernel call, RUNNABLE or ONPROC = ready or running, STOP = not started or stopped, '
+    'Zombie = exited and not yet joined by another thread; "In func … (N s)" = the call it is in and for how long '
+    '("0 s" = it entered that call just now, so it is still running and calling it, as a sleep or poll loop does, '
+    'not stuck in it), "Last func" = not in a call now.'
+)
+SPU_STOPPED = (
+    'STOP in an SPU\'s state = it has stopped (a stop instruction, an error or a halt) and runs again only when '
+    'restarted; the log\'s spu-stop events (timeline types ["spu-stop"]) give the stop code and address when RPCS3 '
+    'logged one'
 )
 
 
@@ -83,7 +90,16 @@ def parse(block):
                 continue
             if m := SPU.match(CHILDREN.sub('', s)):
                 dump['spu'].append(
-                    dict(id=m[1], name=m[2], state=m[3], type=m[4], func=m[5], waited=float(m[6]) if m[6] else None)
+                    dict(
+                        id=m[1],
+                        name=m[2],
+                        state=m[3],
+                        type=m[4],
+                        func=m[5],
+                        waited=float(m[6]) if m[6] else None,
+                        stopped='STOP' in m[3].partition('[')[2].rstrip(']').split('|'),
+                        line=n,
+                    )
                 )
                 continue
             if m := OBJECT.match(CHILDREN.sub('', s)):
@@ -144,6 +160,7 @@ def analyze(dump):
     dump['cycles'] = cycles
     dump['held'] = [o for o in dump['objects'] if o['kind'] in HELD and o['owner']]
     dump['blocked'] = [t['id'] for t in dump['threads'] if t.get('blocked_by')]
+    dump['spu_stopped'] = [s['id'] for s in dump['spu'] if s['stopped']]
     return dump
 
 
@@ -166,6 +183,10 @@ def cycle_text(dump):
     return out
 
 
+def spu_name(s):
+    return f'{s["type"]} {s["id"]}' + (f' “{s["name"]}”' if s['name'] else '')
+
+
 def summary(dump):
     statuses = Counter(t['status'] for t in dump['threads'])
     status = ', '.join(f'{n} {s}' for s, n in statuses.most_common())
@@ -179,4 +200,5 @@ def summary(dump):
     return (
         f'Kernel Explorer dump: {len(dump["threads"])} PPU threads ({status}), {len(dump["spu"])} SPU; '
         f'{len(dump["held"])} locks held, {waiting} threads wait on a kernel object; {verdict}'
+        + ''.join(f'; SPU {spu_name(s)} stopped ({s["state"]})' for s in dump['spu'] if s['stopped'])
     )

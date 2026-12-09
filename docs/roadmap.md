@@ -2,9 +2,13 @@
 
 ## Open gaps
 
-Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: `missing` covers only split-file parts, so look for other strong signs of a damaged game copy without flagging probes. Then: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has read only a dump taken at the Blitz menu: a Log All dump from a frozen game would check its deadlock verdict on real data.
+Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: `missing` covers only split-file parts, so look for other strong signs of a damaged game copy without flagging probes. Then: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has no real dump with a deadlock among the game's locks yet; when a game freezes that way, its Log All dump becomes a check.
 
-### Closed in this round (Kernel Explorer, on Jonny's request)
+### Closed in this round (a Kernel Explorer dump from a frozen game)
+
+- **The frozen dump's own evidence.** A dump taken during the Blitz SPU0 freeze showed Raw SPU 0 with the `STOP` flag, the freeze itself, which `kernel` listed on its SPU line without saying what it meant. It now names stopped SPU threads first and points to their stop code. The same dump had a `Zombie` thread and main_thread at `sys_timer_usleep (0 s)`, a sleep loop, which the status legend did not explain; it now does.
+
+### Closed before it (Kernel Explorer, on Jonny's request)
 
 - **What each thread waits on, and who holds it.** The log showed which threads went quiet and the stack dump where the host threads stopped, but nothing listed the game's own kernel objects. RPCS3's Kernel Explorer can write them all into the log (Log All). `kernel` reads that dump: each PPU thread's call and how long it has been in it, the object it waits on and that object's holder, and any circle of waits. The format was taken from a real dump, which differed from RPCS3's source in four places (`Owner: 00`, the state flags, no comma before `Joiner`, a blank line as its end).
 - **A missing list item stopped the check run.** An expected value at a list index the output did not have raised an error and ended the acceptance run instead of failing that check. It now fails the check.

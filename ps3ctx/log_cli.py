@@ -586,6 +586,14 @@ def kernel_view(db, args, mask, base):
         if blocked
         else 'No thread waits on a lock another thread holds: no deadlock among kernel locks in this dump'
     ]
+    stopped = [s for s in dump['spu'] if s['stopped']]
+    if stopped:
+        verdict.append(
+            'Stopped SPU threads: '
+            + ', '.join(f"{kernel.spu_name(s)} {s['state']} [line {s['line']}]" for s in stopped)
+            + '. '
+            + kernel.SPU_STOPPED
+        )
     if not dump['cycles']:
         verdict.append(kernel.HOST_LOCKS)
     held = [o for o in dump['objects'] if o['kind'] in kernel.HELD and o['owner']]

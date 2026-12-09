@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from ps3ctx import kernel
 from ps3ctx.index import build, cache_dir
 from ps3ctx.log_cli import main
 from ps3ctx.logs import open_log, parse
@@ -1109,6 +1110,10 @@ class LogTests(unittest.TestCase):
                     'In func: “sys_mutex_lock” (3.5s)',
                     '   PPU 0x1000002: PRIO:  600, “audio”Joiner: detached, Status: SLEEP, State: 0x224[w|s|mem], '
                     'In func: “sys_cond_wait” (1.2s)',
+                    '  SPU Threads (2)',
+                    '   SPU 0x0000000: “”, State: 0x5[STOP|w], Type: Raw, Func: "" (1)',
+                    '    Interrupt Tag 0: ID: 0xa006700, Mask: 0x7, Status: 0x0',
+                    '   SPU 0x0000100: “mixer”, State: 0x4[w], Type: Threaded, Func: ""',
                     '',
                     '·! 0:00:10.000000 {PPU[0x1000002] Thread (audio) [HLE:0x4000, LR:0x10]} sys: tick()',
                 ]
@@ -1128,12 +1133,15 @@ class LogTests(unittest.TestCase):
         )
         out = query('kernel')
         h, rows = out['header'], out['results']
-        self.assertEqual((h['title'], h['line'], h['last_line'], h['note']), ('Toy Game [BLUS00000]', 2, 17, None))
+        self.assertEqual((h['title'], h['line'], h['last_line'], h['note']), ('Toy Game [BLUS00000]', 2, 21, None))
+        self.assertEqual([s['stopped'] for s in h['spu']], [True, False])
+        self.assertIn('; SPU Raw 0x0000000 stopped (0x5[STOP|w])', event[0]['summary'])
         self.assertEqual(
             h['verdict'],
             [
                 'deadlock: main_thread waits on LWMutex 0x95000400 “lwB” held by worker, '
-                'worker waits on Mutex 0x85000100 “mA” held by main_thread'
+                'worker waits on Mutex 0x85000100 “mA” held by main_thread',
+                'Stopped SPU threads: Raw 0x0000000 0x5[STOP|w] [line 19]. ' + kernel.SPU_STOPPED,
             ],
         )
         self.assertEqual([r['thread'] for r in rows], ['main_thread', 'worker', 'audio'])
