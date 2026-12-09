@@ -14,7 +14,11 @@ notes: `docs/releases/`.
 
 Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has no real dump with a deadlock among the game's locks yet; when a game freezes that way, its Log All dump becomes a check.
 
-### Closed in this round (case 12 rerun, run 33, 7.5/10, 3 raw reads)
+### Closed in this round (the RSX link both case 12 runs missed)
+
+- **RSX going silent at a freeze.** Portal 2's real cause was an RSX deadlock (RPCS3 PR 20100). In boot 1 RSX logged a warning every frame, 30 a second, and logged nothing after 2:06.173, the moment the game's threads blocked; `quiet` listed it among the others, and both runs blamed the game's own threads. A stop whose frames fell now says when RSX went silent if it had logged steadily, and whether with the blocked threads, before them or after; the `known_issues` hint then points to RSX or graphics hangs first. Boot 2 has no RSX lines near its freeze and gets nothing; of 41 real logs only Portal 2's boot 1 gets it (P2.44).
+
+### Closed before it (case 12 rerun, run 33, 7.5/10, 3 raw reads)
 
 Run 32's gaps held: the thread states were read through the tools and boot 1's freeze was found.
 

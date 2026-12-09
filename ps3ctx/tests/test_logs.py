@@ -11,6 +11,7 @@ from unittest.mock import patch
 from ps3ctx import kernel
 from ps3ctx.index import build, cache_dir
 from ps3ctx.log_cli import main
+from ps3ctx.log_events import stamp
 from ps3ctx.logs import open_log, parse
 from ps3ctx.tests.test_index import fixture
 
@@ -564,6 +565,48 @@ class LogTests(unittest.TestCase):
                     self.assertNotIn('had been waiting', ended)
                 else:
                     self.assertIn('When RPCS3 stopped it, 3 threads had been waiting since 0:45.100', ended)
+
+    def test_rsx_going_silent_at_a_freeze(self):
+        """Portal 2 (RPCS3 issue 20048): RSX logged a warning every frame and went silent when the game's threads
+        blocked. The stop says so only when RSX had logged steadily and stopped well before the stop."""
+        cases = {
+            'together': (34.6, 44.6, 6, 'at the moment the threads above blocked: the graphics side stopped with the game'),
+            'before': (32.0, 42.0, 6, 'before the threads above blocked: the graphics side stopped first'),
+            'sparse': (35.2, 45.2, 2, None),
+            'recent': (54.0, 64.0, 6, None),
+        }
+        for name, (first, last, per_second, expected) in cases.items():
+            timed = [(0.0, 'SYS: Path: C:/games/Some Game/PS3_GAME/USRDIR/EBOOT.BIN', ''), (0.4, 'SYS: Title: Some Game', '')]
+            for i, total in enumerate([0, 300, 600, 900, 1200, 1200, 1200]):
+                timed.append((10.0 * (i + 1), '{PPU Syscall Usage Thread} PPU: Usage', f'  ⁂ sys_rsx_context_attribute [{total + 1000}]'))
+            steps = round((last - first) * per_second)
+            for k in range(steps + 1):
+                timed.append((first + k / per_second, '{RSX [0x0054080]} RSX: NV3089_IMAGE_IN: move-to-self. Will ignore.', ''))
+            timed.append((68.0, 'SYS: Stopping emulator...', ''))
+            for n in range(3):
+                timed.append((68.1, f"{{PPU[0x100000{n}] Thread (worker {n}) [tier0_ps3: 0x001fdde0]}} PPU: 'sys_semaphore_wait' aborted (23.000000s)", ''))
+            lines = ['Current Time: 2026-04-01T12:00:00']
+            for time, text, extra in sorted(timed, key=lambda e: e[0]):
+                lines.append(f'·! 0:{int(time) // 60:02d}:{time % 60:09.6f} {text}')
+                if extra:
+                    lines.append(extra)
+            log = self.path / f'rsx-{name}.txt'
+            log.write_text('\n'.join(lines), encoding='utf-8')
+            query('log', 'index', str(log))
+            header = query('log', 'summary')['header']
+            with self.subTest(name):
+                self.assertIn('3 threads had been waiting since 0:45.100', header['ended'])
+                if expected:
+                    self.assertIn(
+                        f'RSX, the graphics thread, had logged steadily ({10 * per_second + 1} lines in the 10 s '
+                        f'before) and logged nothing after {stamp(last)}',
+                        header['ended'],
+                    )
+                    self.assertIn(expected, header['ended'])
+                    self.assertIn('an issue for this game about an RSX or graphics hang', header['known_issues'])
+                else:
+                    self.assertNotIn('RSX, the graphics thread', header['ended'])
+                    self.assertNotIn('RSX or graphics hang', header['known_issues'])
 
     def test_graphics_driver_lost_the_gpu(self):
         request = '·! 0:00:25.000000 SYS: Requesting game to exit...'

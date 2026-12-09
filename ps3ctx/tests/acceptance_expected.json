@@ -624,9 +624,11 @@
       {"run": ["log", "index", "{portal2_mac}"]},
       {"run": ["log", "summary"], "expect": [
         {"header": {"boots": {"has": "Frames per 10 s fell to 65 in the interval up to the stop (ending 2:14.005), from about 299 before: the picture had slowed or stopped before the stop. When RPCS3 stopped it, 7 threads had been waiting since 2:06.143–2:06.262, within a second of each other"},
+                    "known_issues": {"has": "RSX, the graphics thread, went silent at a freeze (boots=/ended=): an issue for this game about an RSX or graphics hang is the first to compare."},
                     "ended": {"has": "Frames per 10 s fell to 0 in the interval up to the stop (ending 4:18.236), from about 249.5 before: the picture had slowed or stopped before the stop. When RPCS3 stopped it, 9 threads had been waiting since 3:46.028–3:46.456, within a second of each other"},
                     "thread_states": {"prefix": "RPCS3 wrote thread states with no fatal error 18 times: 0:08.933 [line 19266] (main_thread);"},
                     "gpu": "Apple M4 Pro (KosmicKrisp)"}}]},
+      {"run": ["log", "summary"], "expect": [{"header": {"boots": {"has": "RSX, the graphics thread, had logged steadily (300 lines in the 10 s before) and logged nothing after 2:06.173 [line 127788], 7 s before the stop, at the moment the threads above blocked: the graphics side stopped with the game"}}}]},
       {"run": ["timeline", "--type", "context", "--from", "3:46", "--to", "3:47"], "expect": [
         {"row": {"line": 240460, "summary": {"has": "written with no fatal error (where the thread was then, not a crash state): 00[]; call stack 0x36bcc0 < 0x36bcc4 < 0x36d0d8"}}},
         {"row": {"line": 240460, "summary": {"has": "instructions RPCS3 printed from 0x1fc5c0 (its CTR): 0x1fc5c0 stdu r1,-0x40(r1) | 0x1fc5c4 mftb r3 | 0x1fc5c8 cmpwi cr0,r3,0 | 0x1fc5cc beq cr0,0x1fc5c4"}}}]}]},

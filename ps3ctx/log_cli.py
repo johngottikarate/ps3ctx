@@ -1337,6 +1337,11 @@ def run(args):
                     'RPCS3 emulation bug in this game is the likely cause, and this is when known issues help: '
                     'name what stopped, then check them.'
                 )
+                if 'RSX, the graphics thread, had logged steadily' in facts.get('boots', '') + facts.get('ended', ''):
+                    hint += (
+                        ' RSX, the graphics thread, went silent at a freeze (boots=/ended=): an issue for this game '
+                        'about an RSX or graphics hang is the first to compare.'
+                    )
             header['known_issues'] = hint
         image = image_for(stack, facts, args.eboot)
         mask = Mask(cache_dir(), args.show_ips)

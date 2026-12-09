@@ -332,3 +332,7 @@
 **Jonny** — **Run 33, case 12 rerun** · 2026-12-09 -06:00 US Central
 
 **Jonny** — On Jonny's word ("Rerun case 12"): 7.5 (run 32: 7). Both freezes found and the thread states read through the tools; three raw reads remained (the waits RPCS3 cut short at each stop, and one register dump) and no link to RSX. Closed: each stop whose frames had fallen names the threads that blocked together and since when, and the game threads still running; not for threads idle since before the last normal interval or after RPCS3 froze emulation on an error (only Portal 2's two freezes get it among 41 real logs). Ten mutations and a two-sided test caught; P2.44 extended. 80 synthetic tests, 76 real-file checks.
+
+**Jonny** — **RSX at a freeze** · 2026-12-09 -06:00 US Central
+
+**Jonny** — On Jonny's word ("RSX hint first"): both case 12 runs missed that the graphics side stopped with the game. When the frames fell before a stop and RSX had logged steadily, the stop now says when RSX went silent and whether with the blocked threads, before or after them, and the `known_issues` hint points to RSX or graphics hangs first. Only Portal 2's boot 1 gets it among 41 real logs. Six mutations caught across four cases (together, before, sparse, too close to the stop). 81 synthetic tests, 76 real-file checks.

@@ -1203,8 +1203,10 @@ class Detector:
         # Only once the picture had stopped: then the waits that began after the last interval at the normal frame rate
         # are the freeze. Threads that sat idle since the game started (a healthy game has many) are left out.
         # When RPCS3 froze emulation on an error, every thread stopped there: fatal= is the account, not these waits.
-        if not waits or ending['frozen'] or fall is None or fall[1] >= fall[0] / 2:
+        if ending['frozen'] or fall is None or fall[1] >= fall[0] / 2:
             return ''
+        if not waits:
+            return self.rsx_before_stop(since, ending, None)
         long = [(row.gtime - secs, row, call, secs, where) for row, call, secs, where in waits if secs >= 1]
         long = [w for w in long if w[0] >= fall[3]]
         group = []
@@ -1234,7 +1236,42 @@ class Detector:
                 f'; not waiting long then (running, or a short sleep in a loop): '
                 + ', '.join(busy[:WAIT_SHOWN]) + (f' and {len(busy) - WAIT_SHOWN} more' if len(busy) > WAIT_SHOWN else '')
             )
-        return text
+        return text + self.rsx_before_stop(since, ending, (group[0][0], group[-1][0]) if len(group) >= 3 else None)
+
+    def rsx_before_stop(self, since, ending, blocked):
+        """RSX, RPCS3's graphics thread, going silent at a freeze: when it had logged steadily (a warning every frame,
+        say) and stopped well before the stop, its last line is when the graphics side stopped, set against the
+        threads that blocked. Called only when the frames had fallen before the stop."""
+        stop = ending['request'] or ending['stopping']
+        rows = self.db.execute(
+            "SELECT gtime,line FROM raw WHERE (thread='RSX' OR thread LIKE 'rsx%') AND gtime>? AND gtime<=? ORDER BY gtime",
+            (since, stop.gtime),
+        ).fetchall()
+        if not rows:
+            return ''
+        last, line = rows[-1]
+        recent = [t for t, _ in rows if t >= last - 10]
+        steady = len(recent) >= 50 and len({int(t) for t in recent}) >= 8
+        if not steady or stop.gtime - last < 5:
+            return ''
+        text = (
+            f'. RSX, the graphics thread, had logged steadily ({len(recent)} lines in the 10 s before) and logged '
+            f'nothing after {stamp(last)} [line {line}], {stop.gtime - last:.0f} s before the stop'
+        )
+        if blocked and blocked[0] - 1 <= last <= blocked[1] + 1:
+            return text + (
+                ', at the moment the threads above blocked: the graphics side stopped with the game. A game waits on '
+                'RSX every frame, so a freeze where RSX goes silent with the game\'s threads points to the graphics '
+                'emulation (RSX) first; the log alone does not say which side waited on which'
+            )
+        if blocked and last < blocked[0] - 1:
+            return text + (
+                ', before the threads above blocked: the graphics side stopped first, so RSX (the graphics emulation) '
+                'is the first place to look'
+            )
+        if blocked:
+            return text + ', after the threads above blocked'
+        return text + ' with the picture: the graphics side stopped. RSX (the graphics emulation) is the first place to look'
 
     def ended(self, last):
         """How the run ended, so a run that ended normally is not read as a freeze, and the reverse. A log with more
