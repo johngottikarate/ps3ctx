@@ -273,10 +273,10 @@
 
 **Jonny** — On Jonny's request. The IRD lists an MD5 for every disc file. `disc --contents` (MCP `disc_files` with `contents`) now reads the dump the log ran from (or `--dump`) and compares each file's MD5 with the disc's: the files the game opened, or all of them. Real runs: all 9,900 files of the case 8 folder copy (15 GB, 163 s): 9,898 match, and the two missing are case 8's removed map part and the console firmware update, which the note names as harmless; Saints Row 2's decrypted ISO matches file by file. A local test dump of the 8 files one Armored Core 4 run opened, with 4 KB of `sound/se_menu.mwb` zeroed, is named with both MD5s. RPCS3's log says whether an ISO is encrypted; an encrypted one is not read. Checks P2.38 and P5.18; five mutations caught by them, and one (the verdict branch) by the new unit test, since every real test log also has a wrong-size file. 71 synthetic tests, 70 real-file checks.
 
-**Jonny** — **Release preparation: 0.9.0** · 2026-12-08 23:45 -06:00 US Central
+**Jonny** — **Release preparation: 0.9.0** · 2026-12-08 23:15 -06:00 US Central
 
 **Jonny** — On Jonny's request and his choice of license. ps3ctx is GPL-2.0-only (LICENSE; an SPDX line in every source file), which `spu.py`, ported from RPCS3, required anyway. `pyproject.toml` makes it installable (`pip install .`, the `ps3ctx` command, version 0.9.0 from `ps3ctx.__version__`); a clean install was checked running `log summary` and the MCP server's 28 tools from outside the repo. A GitHub workflow runs the unit tests on Windows, Linux and macOS. The whole history was searched for user names, emails, passwords, real IPs, logs, EBOOTs and the Blitz EBOOT's hidden strings (counted, never printed): nothing private; the only IP-like strings are test values and a driver version. The README's blind-test numbers were brought up to date.
 
-**Jonny** — **First runs on Linux and macOS** · 2026-12-09 00:20 -06:00 US Central
+**Jonny** — **First runs on Linux and macOS** · 2026-12-08 23:22 -06:00 US Central
 
 **Jonny** — The new workflow's first Linux and macOS runs failed one test: a folder copy's path there starts with /, which `disc --contents` took for RPCS3's virtual ISO device. Fixed (only /vfsv0_ is that device), and user names in /home/name and /Users/name paths are now masked like C:\Users\name. Failing tests now show as annotations on the run, readable without its logs. All five runs (Windows and Linux on Python 3.10 and 3.13, macOS on 3.13) pass. Jonny made the repository public.
