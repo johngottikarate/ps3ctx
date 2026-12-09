@@ -4,7 +4,11 @@
 
 Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has no real dump with a deadlock among the game's locks yet; when a game freezes that way, its Log All dump becomes a check.
 
-### Closed in this round (other signs of a damaged game copy)
+### Closed in this round (a damaged file of the right size)
+
+- **Damaged bytes.** The size check could not see a file of the right size with other bytes. The IRD lists every disc file's MD5; `disc --contents` now reads the dump (folder copy or decrypted ISO) and compares them, for the files the game opened or every file. A test dump with 4 KB zeroed in one sound file is named with both MD5s; the real Armored Core 4 folder copy (all 9,900 files), its 73 opened files and Saints Row 2's ISO match, and an encrypted ISO is left alone with a reason instead of reported as damaged.
+
+### Closed before it (other signs of a damaged game copy)
 
 - **A disc file cut short.** `missing` caught only a missing part of a split file. A file cut short leaves nothing in the log: RPCS3 returns what is there and the game fails later (Armored Core 4 with half of `bind/app.001` crashed 0.7 s after reading it, ten files later). `disc` now compares the size RPCS3 logged for every disc file the game opened with the disc's own size from its IRD, and the summary points there when a fatal error has no place in RPCS3's code and no other cause shows. Every opened disc file in seven games' saved logs matches, so the check stays quiet on good dumps.
 - **A look-up that differs only in case.** From an ISO, RPCS3 matches names by their exact case, so Split/Second's look-up of `Deferred` (the disc has `DEFERRED`) was called a missing folder. It is now listed apart, not as missing.

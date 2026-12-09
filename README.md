@@ -7,7 +7,7 @@ Every answer cites where it came from: an event's line in the log (`[line 110593
 > [!IMPORTANT]
 > **ps3ctx is offline by default: it makes no network calls unless you turn them on.**
 >
-> Two features use the internet: `issues` (the MCP tool `known_issues`), which checks RPCS3's public bug tracker on GitHub for reports about your game and how old your RPCS3 build is, and `disc` (MCP `disc_files`), which downloads your disc's IRD file (its official file list) to tell a dump with missing files from a game looking for optional ones, and to check the size of every disc file the game opened. While they are off, they say `skipped: needs --online` (`issues` also gives you the links to search by hand). Everything else works offline.
+> Two features use the internet: `issues` (the MCP tool `known_issues`), which checks RPCS3's public bug tracker on GitHub for reports about your game and how old your RPCS3 build is, and `disc` (MCP `disc_files`), which downloads your disc's IRD file (its official file list) to tell a dump with missing files from a game looking for optional ones, to check the size of every disc file the game opened, and (with `--contents`) to compare your dump's files byte for byte with the disc's. Only the serial is sent; your files are read on your machine and never leave it. While they are off, they say `skipped: needs --online` (`issues` also gives you the links to search by hand). Everything else works offline.
 >
 > To turn it on, pick one:
 >
@@ -87,8 +87,8 @@ Add `PS3CTX_ONLINE = "1"` to that `env` to turn the known-issues lookup on.
 
 ## How it was tested
 
-- **70 synthetic tests**: `python -m unittest discover -s ps3ctx/tests`.
-- **68 real-file acceptance checks** on Blitz, Split/Second, Saints Row 2, Tales of Xillia, Prototype, Need for Speed: ProStreet and Armored Core 4 logs, an EBOOT, cdb dumps and captures: `python -m ps3ctx.tests.acceptance_local`. Only names, SHA-1s, counts and times are committed; the files stay on the machine that made them, so the checks skip what you do not have. Each new feature is checked by turning it off and watching its check fail.
+- **71 synthetic tests**: `python -m unittest discover -s ps3ctx/tests`.
+- **70 real-file acceptance checks** on Blitz, Split/Second, Saints Row 2, Tales of Xillia, Prototype, Need for Speed: ProStreet and Armored Core 4 logs, an EBOOT, cdb dumps and captures: `python -m ps3ctx.tests.acceptance_local`. Only names, SHA-1s, counts and times are committed; the files stay on the machine that made them, so the checks skip what you do not have. Each new feature is checked by turning it off and watching its check fail.
 - **Blind tests**: a fresh AI session gets only a case folder and the MCP server, and its diagnosis is graded against a key sealed before the run. Every raw-log read it needed became a feature. Seven cases, nineteen runs, 6.5 to 10 out of 10. The latest, the third Prototype run, scored 9 with no raw-log reads: it matched the RPCS3 issue by the same fatal error in its attached logs. See [blind testing](docs/blind-testing.md).
 
 ## Docs

@@ -46,7 +46,9 @@ and install= says whether RPCS3's folder is a problem.
 - "Is the dump complete?": disc_files checks every disc path the game could not find against the disc's own \
 file list (its IRD file): a file the disc has but the dump lacks is an incomplete dump; one the disc lacks too is \
 the game probing for an optional file. It also compares the size of every disc file the game opened with the \
-disc's: a file cut short reads with no error in the log and fails the game later. It needs network use on.
+disc's: a file cut short reads with no error in the log and fails the game later; with contents it reads the \
+dump and compares each file's MD5 with the disc's (a file of the right size with damaged bytes). It needs network \
+use on.
 - "What is this address?": at or fn (functions, imports and strings are named where the image knows them).
 - Network: net_summary, net_changes, and timeline (it joins the capture to the log on one clock).
 - "Is it a known bug?" comes last. Find the cause from the log's own evidence first (fatal=, the missing files, \
@@ -317,10 +319,25 @@ TOOLS = [
         'has but the dump lacks means an incomplete or damaged dump; a path the disc does not have either is the game '
         'looking for an optional file. It also compares the size RPCS3 logged for every disc file the game opened '
         'with that file\'s size on the disc: a different size means the file was cut short, padded or replaced. '
-        'It sends only the serial (it reads the database\'s list and downloads that '
+        'With contents, it also reads the dump (the folder or decrypted ISO the log ran from, or dump) and compares '
+        'each disc file\'s MD5 with the disc\'s: a file of the right size with other bytes is damaged (opened: the '
+        'files the game opened, quick; all: every disc file, minutes for a large game). It sends only the serial (it reads the database\'s list and downloads that '
         'disc\'s IRD) and needs network use on (PS3CTX_ONLINE=1); off, it says "skipped: needs --online".',
-        {'log_sha1': WINDOW['log_sha1']},
-        lambda a: ['disc', *window_args(a, ('log_sha1',))],
+        {
+            'contents': {
+                'type': 'string',
+                'enum': ['opened', 'all'],
+                'description': "Also compare the dump's files with the disc's MD5s: the files the game opened, or all.",
+            },
+            'dump': string('The dump (a folder copy or an ISO) when it is not where the log says the game ran from.'),
+            'log_sha1': WINDOW['log_sha1'],
+        },
+        lambda a: [
+            'disc',
+            *(['--contents', a['contents']] if a.get('contents') else []),
+            *(['--dump', a['dump']] if a.get('dump') else []),
+            *window_args(a, ('log_sha1',)),
+        ],
     ),
     Tool(
         'log_search',

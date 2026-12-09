@@ -11,6 +11,7 @@ The IRD and ISO 9660 readers here are written from the formats, not copied from 
 import gzip
 import hashlib
 import json
+from pathlib import Path
 import re
 import struct
 import time
@@ -97,6 +98,21 @@ def parse(data):
     (header_len,) = struct.unpack_from('<i', data, pos)
     pos += 4
     header = gzip.decompress(data[pos : pos + header_len])
+    pos += header_len
+    # Then the disc's end (footer), one MD5 per disc region, and one MD5 per file keyed by the sector it starts at.
+    hashes = {}
+    try:
+        (footer_len,) = struct.unpack_from('<i', data, pos)
+        pos += 4 + footer_len
+        pos += 1 + 16 * data[pos]
+        (count,) = struct.unpack_from('<i', data, pos)
+        pos += 4
+        if 0 <= count and pos + 24 * count <= len(data) - 4:
+            for i in range(count):
+                (sector,) = struct.unpack_from('<Q', data, pos + 24 * i)
+                hashes[sector] = data[pos + 24 * i + 8 : pos + 24 * i + 24].hex()
+    except (struct.error, IndexError):
+        hashes = {}
     return {
         'version': version,
         'serial': serial,
@@ -105,18 +121,20 @@ def parse(data):
         'game_version': game.decode('ascii', 'replace').strip(),
         'app_version': app.decode('ascii', 'replace').strip('\x00 '),
         'header': header,
+        'hashes': hashes,
     }
 
 
 def iso_files(image):
     """Every file and folder an ISO 9660 image's header lists, as paths without a leading slash. Joliet names are
     read when the image has them (long names), else the primary ones (version suffix ;1 dropped)."""
-    files, dirs, _ = iso_entries(image)
+    files, dirs, _, _ = iso_entries(image)
     return files, dirs
 
 
 def iso_entries(image):
-    """iso_files with each file's size in bytes (a file over 4 GB has several records, whose sizes add up)."""
+    """iso_files with each file's size in bytes (a file over 4 GB has several records, whose sizes add up) and the
+    sector it starts at."""
     primary = joliet = None
     sector = 16
     while (sector + 1) * SECTOR <= len(image):
@@ -141,7 +159,7 @@ def iso_entries(image):
         # (Saints Row 2: "bitmaps_ps3."); no PS3 game file ends in a dot.
         return raw.decode('utf-16-be' if wide else 'ascii', 'replace').split(';')[0].rstrip('.')
 
-    files, dirs, sizes = set(), set(), {}
+    files, dirs, sizes, starts = set(), set(), {}, {}
     root = desc[156:190]
     stack = [('', struct.unpack_from('<I', root, 2)[0], struct.unpack_from('<I', root, 10)[0])]
     seen = set()
@@ -171,7 +189,8 @@ def iso_entries(image):
             else:
                 files.add(child)
                 sizes[child] = sizes.get(child, 0) + struct.unpack_from('<I', record, 10)[0]
-    return files, dirs, sizes
+                starts.setdefault(child, struct.unpack_from('<I', record, 2)[0])
+    return files, dirs, sizes, starts
 
 
 def disc_misses(db):
@@ -234,10 +253,14 @@ def disc_check(db, serial):
             'size_differs': [],
             'case_only': [],
             'iso': booted_from_iso(db),
+            'md5s': {},
+            'spelled': {},
+            'header_len': 0,
         }
     irds, files, dirs, versions = [], set(), set(), set()
     exact = set()  # the disc's paths as the disc spells them
     sizes = {}  # path -> the sizes it has in the disc versions read
+    md5s, spelled, header_len = {}, {}, 0  # path -> its MD5s in those versions; path -> the disc's spelling
     for entry in entries:
         # Several IRDs of one disc version list the same files: read one per version.
         version = entry.get('game-ver')
@@ -245,7 +268,7 @@ def disc_check(db, serial):
             continue
         try:
             ird = parse(ird_bytes(entry['link']))
-            disc_files, disc_dirs, disc_sizes = iso_entries(ird['header'])
+            disc_files, disc_dirs, disc_sizes, disc_starts = iso_entries(ird['header'])
         except (ValueError, OSError, EOFError, struct.error, zlib.error) as exc:
             irds.append({'link': entry['link'], 'error': str(exc)})
             continue
@@ -254,6 +277,10 @@ def disc_check(db, serial):
         files |= {f.lower() for f in disc_files}
         for f, size in disc_sizes.items():
             sizes.setdefault(f.lower(), set()).add(size)
+            spelled.setdefault(f.lower(), f)
+            if disc_starts[f] in ird['hashes']:
+                md5s.setdefault(f.lower(), set()).add(ird['hashes'][disc_starts[f]])
+        header_len = max(header_len, len(ird['header']))
         dirs |= {d.lower() for d in disc_dirs}
         irds.append(
             {
@@ -297,4 +324,113 @@ def disc_check(db, serial):
         'size_differs': differs,
         'case_only': case_only,
         'iso': iso,
+        'md5s': md5s,
+        'spelled': spelled,
+        'header_len': header_len,
     }
+
+
+def dump_place(db):
+    """Where the log says the game ran from: ('iso', the image) or ('folder', the disc's root), or (None, None)."""
+    found = {}
+    for text in db.execute(
+        "SELECT text FROM raw WHERE channel='SYS' AND (text LIKE 'Disc: %' OR text LIKE 'Path: %') ORDER BY line"
+    ):
+        key, _, value = text[0].partition(': ')
+        found.setdefault(key, value.strip())
+    path, disc = found.get('Path', ''), found.get('Disc', '')
+    if path.lower().endswith('.iso'):
+        return 'iso', path
+    if disc and not disc.startswith('/'):
+        return 'folder', disc
+    return None, None
+
+
+def iso_encryption(db):
+    """RPCS3's reading of an ISO's encryption (NONE or DEC_3K3Y: decrypted; REDUMP or ENC_3K3Y: encrypted), or None."""
+    row = db.execute(
+        "SELECT text FROM raw WHERE channel='ISO' AND text LIKE 'init: Set ''enc type'': %' ORDER BY line DESC LIMIT 1"
+    ).fetchone()
+    return row[0].split("'enc type': ", 1)[1].split(',', 1)[0] if row else None
+
+
+def md5_of(handle, size):
+    digest = hashlib.md5()
+    while size > 0:
+        chunk = handle.read(min(size, 1 << 20))
+        if not chunk:
+            return None  # the file or image ends early
+        digest.update(chunk)
+        size -= len(chunk)
+    return digest.hexdigest()
+
+
+def contents_check(db, found, every=False, place=None):
+    """Compare the MD5 of each disc file in the dump (a folder copy or a decrypted ISO) with the disc's own, from its
+    IRD: a file of the right size with other bytes is damaged or changed. Reads the files the game opened, or every
+    disc file. place: (kind, path) instead of where the log says the game ran from."""
+    kind, where = place or dump_place(db)
+    result = {'place': where, 'kind': kind, 'scope': 'every disc file' if every else 'the disc files the game opened'}
+    md5s, spelled = found['md5s'], found['spelled']
+    if not md5s:
+        return dict(result, error="no IRD for this disc lists its files' MD5s")
+    if kind is None:
+        return dict(result, error='the log does not say where the game ran from (no "SYS: Path:" or "Disc:" line)')
+    root = Path(where)
+    if not root.exists():
+        return dict(result, error=f'{where} is not on this machine (give the dump with --dump)')
+    opens = {p.lower(): o for p, o in disc_opens(db).items()}
+    cut = {d['path'][len('/dev_bdvd/') :].lower() for d in found['size_differs']}
+    wanted = [p for p in (sorted(md5s) if every else sorted(opens)) if p in md5s and p not in cut]
+    same, differs, absent, short = 0, [], [], []
+    if kind == 'iso':
+        encryption = iso_encryption(db)
+        result['encryption'] = encryption
+        if encryption in ('REDUMP', 'ENC_3K3Y'):
+            return dict(
+                result, error=f'the ISO is encrypted ({encryption}), so its files cannot be read without its key'
+            )
+        with open(root, 'rb') as image:
+            _, _, sizes, starts = iso_entries(image.read(found['header_len']))
+            sizes = {p.lower(): s for p, s in sizes.items()}
+            starts = {p.lower(): s for p, s in starts.items()}
+            for p in wanted:
+                if p not in starts:
+                    absent.append(p)
+                    continue
+                image.seek(starts[p] * SECTOR)
+                digest = md5_of(image, sizes[p])
+                if digest is None:
+                    short.append(p)
+                elif digest in md5s[p]:
+                    same += 1
+                else:
+                    differs.append((p, digest))
+    else:
+        for p in wanted:
+            path = root / spelled[p]
+            if not path.is_file():
+                absent.append(p)
+                continue
+            with open(path, 'rb') as handle:
+                digest = md5_of(handle, path.stat().st_size)
+            if digest in md5s[p]:
+                same += 1
+            else:
+                differs.append((p, digest))
+
+    def row(p, **fields):
+        out = dict(path='/dev_bdvd/' + spelled[p], **fields)
+        if p in opens:
+            out['line'] = opens[p]['line']
+        return out
+
+    return dict(
+        result,
+        checked=len(wanted),
+        same=same,
+        differs=[row(p, md5_in_dump=d, md5_on_disc=sorted(md5s[p])) for p, d in differs],
+        not_in_dump=[row(p) for p in absent],
+        ends_early=[row(p) for p in short],
+        skipped_size=len(cut),
+    )

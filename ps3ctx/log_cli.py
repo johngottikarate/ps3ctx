@@ -697,9 +697,9 @@ PLAYER_VIEW = (
 
 def disc_view(db, facts, args):
     """The game's failed look-ups of disc files against the disc's own file list, and the sizes of the disc files it
-    opened against the disc's, from its IRD files (online)."""
+    opened against the disc's, from its IRD files (online); with --contents, the dump's files against the disc's MD5s."""
     from . import online
-    from .ird import disc_check, disc_misses
+    from .ird import contents_check, disc_check, disc_misses
 
     serial = facts.get('serial')
     misses = disc_misses(db)
@@ -709,6 +709,17 @@ def disc_view(db, facts, args):
         'disc',
     )
     found = disc_check(db, serial)
+    contents = None
+    if args.contents and found['irds']:
+        place = None
+        if args.dump:
+            place = ('iso' if args.dump.suffix.lower() == '.iso' else 'folder', str(args.dump))
+        contents = contents_check(db, found, every=args.contents == 'all', place=place)
+        contents['place'] = Mask(cache_dir()).text(contents['place'] or '')
+    changed = (contents or {}).get('differs', [])
+    # The firmware update on a disc is for the console, not the game: dumps often leave it out and no game reads it.
+    lost = [r for r in (contents or {}).get('not_in_dump', []) if r['path'].upper() != UPDATE_FILE]
+    short = (contents or {}).get('ends_early', [])
     readable = [i for i in found['irds'] if 'error' not in i]
     count = max((i['files'] for i in readable), default=0)
     if not found['irds']:
@@ -718,7 +729,7 @@ def disc_view(db, facts, args):
         )
     elif not readable:
         verdict = 'No IRD file for this disc could be read, so which disc files exist is unknown.'
-    elif found['missing'] or found['size_differs']:
+    elif found['missing'] or found['size_differs'] or changed or lost or short:
         verdict = ''
         if found['missing']:
             shown = ', '.join(f"{m['path']} [line {m['line']}]" for m in found['missing'][:10])
@@ -736,9 +747,24 @@ def disc_view(db, facts, args):
                 'A disc file\'s size is fixed, so that file was cut short, padded or replaced; a file cut short reads '
                 'without an error in the log, and the game fails only when it uses the missing data. '
             )
+        if changed:
+            shown = ', '.join(f"{r['path']}{at_line(r)}" for r in changed[:10])
+            verdict += (
+                f'{len(changed)} disc file(s) have the right size but not the disc\'s bytes (their MD5 differs from '
+                f'the IRD\'s): {shown}. '
+            )
+            if any(r['path'].upper().endswith('/EBOOT.BIN') for r in changed):
+                verdict += (
+                    'An EBOOT.BIN patched or decrypted on purpose differs too; if this one was, the rest stands. '
+                )
+        if lost or short:
+            shown = ', '.join(f"{r['path']}{at_line(r)}" for r in (lost + short)[:10])
+            verdict += f'{len(lost) + len(short)} disc file(s) are not in the dump or end early: {shown}. '
         verdict += 'The dump is incomplete or damaged: dump the disc again (or restore those files).'
         if found['size_same'] and not found['size_differs']:
             verdict += f" The {found['size_same']} disc file(s) the game opened have the disc's size."
+        if contents and contents.get('same'):
+            verdict += f" {contents['same']} disc file(s) read match the disc's bytes."
     else:
         verdict = (
             f"All {len(misses)} disc path(s) the game could not find are also absent from the disc (it looks for "
@@ -748,8 +774,14 @@ def disc_view(db, facts, args):
         )
         if found['size_same']:
             verdict += (
-                f" All {found['size_same']} disc file(s) the game opened have the disc's size, so none was cut short "
-                '(a size check cannot see changed bytes in a file of the right size).'
+                f" All {found['size_same']} disc file(s) the game opened have the disc's size, so none was cut short"
+            )
+            verdict += (
+                f"; all {contents['same']} read match the disc's bytes (MD5)."
+                if contents and contents.get('checked') and contents['same'] == contents['checked']
+                else ' (a size check cannot see changed bytes in a file of the right size: --contents compares them).'
+                if not contents
+                else '.'
             )
     header = {
         'serial': serial,
@@ -765,6 +797,9 @@ def disc_view(db, facts, args):
         'size_differs': len(found['size_differs']),
         'verdict': verdict,
     }
+    if contents:
+        header['contents'] = {k: v if isinstance(v, (str, int)) or v is None else len(v) for k, v in contents.items()}
+        header['contents_note'] = contents_note(contents)
     rows = [dict(m, type='missing-from-dump') for m in found['missing']] + [
         dict(d, type='size-differs') for d in found['size_differs']
     ]
@@ -780,6 +815,10 @@ def disc_view(db, facts, args):
         header['case_only'] = len(found['case_only'])
         header['case_note'] = note
         rows += [dict(c, type='case-only') for c in found['case_only']]
+    if contents:
+        rows += [dict(r, type='content-differs') for r in changed]
+        rows += [dict(r, type='not-in-dump') for r in contents.get('not_in_dump', [])]
+        rows += [dict(r, type='ends-early') for r in short]
     if args.json:
         print(json.dumps({'header': header, 'results': rows}))
         return
@@ -793,12 +832,48 @@ def disc_view(db, facts, args):
     print(verdict)
     if found['case_only']:
         print(header['case_note'])
+    if contents:
+        print(header['contents_note'])
     for m in found['missing'][: None if args.full else 40]:
         print(f"  {m['path']} ({m['kind']}): {m['call']} {m['error']} [line {m['line']}]")
     for d in found['size_differs'][: None if args.full else 40]:
         print(
             f"  {d['path']}: {d['size_in_dump']:,} bytes in this dump, {disc_sizes(d)} on the disc [line {d['line']}]"
         )
+    for r in changed[: None if args.full else 40]:
+        print(
+            f"  {r['path']}: MD5 {r['md5_in_dump']} in this dump, {' or '.join(r['md5_on_disc'])} on the disc{at_line(r)}"
+        )
+    for r in ((contents or {}).get('not_in_dump', []) + short)[: None if args.full else 40]:
+        print(f"  {r['path']}: {'ends early' if r in short else 'not in the dump'}{at_line(r)}")
+
+
+UPDATE_FILE = '/DEV_BDVD/PS3_UPDATE/PS3UPDAT.PUP'
+
+
+def at_line(r):
+    return f" [line {r['line']}]" if r.get('line') else ''
+
+
+def contents_note(c):
+    """One line on the MD5 comparison of the dump's files."""
+    where = f"{'ISO' if c['kind'] == 'iso' else 'folder'} {c['place']}" if c['kind'] else 'the dump'
+    if c.get('error'):
+        return f"Contents not compared ({c['scope']}): {c['error']}."
+    text = (
+        f"Contents of the {where}, {c['scope']}: {c['checked']} file(s) read, {c['same']} with the disc's MD5, "
+        f"{len(c['differs'])} with other bytes, {len(c['not_in_dump'])} not in the dump"
+    )
+    if c['ends_early']:
+        text += f", {len(c['ends_early'])} past the image's end"
+    if c['skipped_size']:
+        text += f" ({c['skipped_size']} with the wrong size left out)"
+    text += '.'
+    if any(r['path'].upper() == UPDATE_FILE for r in c['not_in_dump']):
+        text += (
+            ' PS3_UPDATE/PS3UPDAT.PUP is the console firmware update, which dumps often leave out; no game reads it.'
+        )
+    return text
 
 
 def disc_sizes(d):
@@ -1217,9 +1292,10 @@ def run(args):
             if ending and not function and not (facts.get('missing_game_files') or facts.get('checks')):
                 hint += (
                     ' The fatal error has no place in RPCS3\'s own code and the log shows no other cause. A damaged '
-                    'dump can end this way with no error before it: a disc file cut short reads normally, and the game '
-                    'fails only when it uses the missing data. disc_files (CLI `disc`) compares the size of every '
-                    f'disc file the game opened with the disc\'s; {disc_size_state()}.'
+                    'dump can end this way with no error before it: a disc file cut short or with damaged bytes reads '
+                    'normally, and the game fails only when it uses that data. disc_files (CLI `disc`) compares the '
+                    'size of every disc file the game opened with the disc\'s, and with contents (`--contents`) their '
+                    f'bytes; {disc_size_state()}.'
                 )
             if not (ending or facts.get('missing_game_files') or facts.get('checks')):
                 hint += (
@@ -1389,6 +1465,15 @@ def main(argv):
         parser.add_argument('--at', type=seconds, help='the usage interval that ends at or after this game time')
     if argv[0] == 'kernel':
         parser.add_argument('--at', type=seconds, help='the Kernel Explorer dump at or before this game time')
+    if argv[0] == 'disc':
+        parser.add_argument(
+            '--contents',
+            nargs='?',
+            const='opened',
+            choices=('opened', 'all'),
+            help="compare the dump's files with the disc's MD5s: the files the game opened, or all",
+        )
+        parser.add_argument('--dump', type=Path, help='the dump (folder or ISO) if not where the log says it ran from')
     if argv[0] == 'mem':
         parser.add_argument(
             '--addr', type=lambda v: int(v, 16), help='guest address (hex) to trace through map and unmap calls'

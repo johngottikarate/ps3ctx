@@ -53,7 +53,8 @@ def locate(files, dirs):
         elif sha1(path) != spec['sha1']:
             found[key] = 'SHA-1 differs'
         else:
-            found[key] = path
+            # "up": n stands for the folder n levels above the file (a test dump's root, found by one of its files).
+            found[key] = path.parents[spec['up'] - 1] if spec.get('up') else path
     return found
 
 

@@ -1,5 +1,6 @@
 from contextlib import redirect_stdout
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -74,11 +75,17 @@ def image(joliet, extra=()):
     return bytes(data)
 
 
-def ird_file(header, serial='BLUS00001'):
+def ird_file(header, serial='BLUS00001', hashes=None):
+    """An IRD file; hashes: {start sector: file bytes} for its per-file MD5s."""
     title = b'Some Game'
     data = b'3IRD' + bytes([9]) + serial.encode() + bytes([len(title)]) + title + b'4.00' + b'01.00' + b'01.00'
     packed = gzip.compress(header)
-    data += struct.pack('<i', len(packed)) + packed + b'rest of the IRD'
+    footer = gzip.compress(b'')
+    data += struct.pack('<i', len(packed)) + packed + struct.pack('<i', len(footer)) + footer + bytes([1]) + bytes(16)
+    data += struct.pack('<i', len(hashes or {}))
+    for sector, content in (hashes or {}).items():
+        data += struct.pack('<Q', sector) + hashlib.md5(content).digest()
+    data += b'rest of the IRD'
     return data + struct.pack('<I', zlib.crc32(data))
 
 
@@ -189,6 +196,80 @@ class IrdTests(unittest.TestCase):
         # From an ISO, RPCS3 matches names by their exact case: usrdir/w.001 against USRDIR/w.001 is no missing file.
         self.assertEqual((header['missing_from_dump'], header['case_only']), (0, 1))
         self.assertIn('(the disc has PS3_GAME/USRDIR/w.001) [line 6]', header['case_note'])
+
+    def test_contents_of_a_folder_an_iso_and_an_encrypted_iso(self):
+        fs = '{PPU[0x1000000] Thread (main_thread) [0x15f02090]} sys_fs: '
+        disc = {30: ('PARAM.SFO', b'p' * 100), 31: ('USRDIR/w.000', b'a' * 10), 32: ('USRDIR/w.001', b'b' * 10)}
+
+        def opened(path, size):
+            return (
+                f"·W 0:00:02.000000 {fs}sys_fs_open(): fd=3, Regular file, '/dev_bdvd/PS3_GAME/{path}', Mode: 0x0, "
+                f'Flags: 0x0, Pos/Size: 0/{size} (0x0/{size:#x}), Read/Written: 0/0 (0x0/0x0)'
+            )
+
+        def run(where, *lines):
+            log = self.path / f'{len(list(self.path.glob("run*.txt")))}run.txt'
+            places = [f'·! 0:00:00.400001 SYS: Path: {where}', f'·! 0:00:00.400002 SYS: Disc: {where}/']
+            if where.endswith('.iso'):
+                places = [
+                    f'·! 0:00:00.400001 SYS: Path: {where}',
+                    '·! 0:00:00.400002 SYS: Disc: /vfsv0_virtual_iso_overlay_fs_dev/',
+                ]
+            body = ['·! 0:00:00.400000 SYS: Serial: BLUS00001', *places, *lines]
+            body += [opened('PARAM.SFO', 100), opened('USRDIR/w.000', 10)]
+            log.write_text('\n'.join(body), encoding='utf-8')
+            query('log', 'index', str(log))
+            with self.fake({'01.00': ird_file(image(True), hashes={s: c for s, (_, c) in disc.items()})}):
+                return query('disc', '--contents', 'all')
+
+        # A folder copy: w.000 has the right size and other bytes, w.001 is gone, PARAM.SFO is right.
+        folder = self.path / 'Some Game'
+        (folder / 'PS3_GAME' / 'USRDIR').mkdir(parents=True)
+        (folder / 'PS3_GAME' / 'PARAM.SFO').write_bytes(b'p' * 100)
+        (folder / 'PS3_GAME' / 'USRDIR' / 'w.000').write_bytes(b'x' * 10)
+        out = run(folder.as_posix())
+        header = out['header']
+        self.assertEqual(
+            {k: header['contents'][k] for k in ('kind', 'checked', 'same', 'differs', 'not_in_dump')},
+            {'kind': 'folder', 'checked': 3, 'same': 1, 'differs': 1, 'not_in_dump': 1},
+        )
+        changed = [r for r in out['results'] if r['type'] == 'content-differs']
+        self.assertEqual(
+            [(r['path'], r['md5_in_dump'], r['md5_on_disc'], r['line']) for r in changed],
+            [
+                (
+                    '/dev_bdvd/PS3_GAME/USRDIR/w.000',
+                    hashlib.md5(b'x' * 10).hexdigest(),
+                    [hashlib.md5(b'a' * 10).hexdigest()],
+                    5,
+                )
+            ],
+        )
+        self.assertIn("1 disc file(s) have the right size but not the disc's bytes", header['verdict'])
+        self.assertIn('/dev_bdvd/PS3_GAME/USRDIR/w.001', header['verdict'])
+        self.assertIn('1 not in the dump', header['contents_note'])
+        # Only the bytes of w.000 are wrong: that alone makes the dump damaged.
+        (folder / 'PS3_GAME' / 'USRDIR' / 'w.001').write_bytes(b'b' * 10)
+        header = run(folder.as_posix())['header']
+        self.assertEqual((header['contents']['same'], header['contents']['differs']), (2, 1))
+        self.assertIn("have the right size but not the disc's bytes", header['verdict'])
+        self.assertIn('The dump is incomplete or damaged', header['verdict'])
+        # A decrypted ISO holding the same disc: every file matches.
+        data = bytearray(image(True).ljust(33 * ird.SECTOR, b'\0'))
+        for sector, (_, content) in disc.items():
+            data[sector * ird.SECTOR : sector * ird.SECTOR + len(content)] = content
+        iso = self.path / 'Some Game.iso'
+        iso.write_bytes(bytes(data))
+        enc = "·W 0:00:00.300000 ISO: init: Set 'enc type': {}, 'reg count': 1: 'x.iso'"
+        header = run(iso.as_posix(), enc.format('NONE'))['header']
+        self.assertEqual(
+            {k: header['contents'][k] for k in ('kind', 'encryption', 'checked', 'same', 'differs')},
+            {'kind': 'iso', 'encryption': 'NONE', 'checked': 3, 'same': 3, 'differs': 0},
+        )
+        # An encrypted ISO is not read (its files would all differ), and says why.
+        header = run(iso.as_posix(), enc.format('REDUMP'))['header']
+        self.assertIn('the ISO is encrypted (REDUMP)', header['contents_note'])
+        self.assertNotIn("not the disc's bytes", header['verdict'])
 
     def test_a_damaged_ird_and_no_ird_and_offline(self):
         broken = bytearray(ird_file(image(True)))
