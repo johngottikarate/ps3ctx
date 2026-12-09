@@ -605,6 +605,11 @@
       {"run": ["log", "summary"], "expect": [
         {"header": {"network": {"prefix": "the game asked once to connect to the network (PSN), at 0:21.095 [line 32435], while RPCS3's network is off"}}}]}]},
 
+    {"id": "P2.42", "title": "fatal= names the last game files the game opened before the first fatal error, open or already closed: on Armored Core 4 with a cut-short sound file, the damaged se_menu.mwb comes first, opened 0.3 s before and closed again", "steps": [
+      {"run": ["log", "index", "{ac4_truncated}"]},
+      {"run": ["log", "summary"], "expect": [
+        {"header": {"fatal": {"has": "the last game files the game opened before the first fatal error, the latest first (what it was loading when it failed; the log does not say which one, if any, the failing code read): /dev_bdvd/PS3_GAME/USRDIR/sound/se_menu.mwb (opened 0.3 s before, closed again) [line 24116]; /dev_bdvd/PS3_GAME/USRDIR/sound/se_menu.mib (opened 0.3 s before, closed again) [line 24105]"}}}]}]},
+
     {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
       {"run": ["index", "{eboot}"]},
       {"run": ["stuck", "--stacks", "{stacks_1835}", "--log", "{log_1840}", "--eboot", "9498477219171c66212d770895a45399f0672536", "--at", "18:38"],

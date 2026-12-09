@@ -1074,6 +1074,11 @@ def fatal_errors(db, facts=None):
     ]
     for t, line in db.execute("SELECT gtime,line FROM events WHERE type='frozen' ORDER BY gtime LIMIT 1"):
         parts.append(f'RPCS3 stopped emulation itself at {clock(t)} [line {line}]')
+    if facts and facts.get('open_at_fatal'):
+        parts.append(
+            'the last game files the game opened before the first fatal error, the latest first (what it was loading when '
+            'it failed; the log does not say which one, if any, the failing code read): ' + facts['open_at_fatal']
+        )
     states = [r[0] for r in db.execute("SELECT DISTINCT thread FROM events WHERE type='context' ORDER BY gtime")]
     if states:
         parts.append(
@@ -1278,6 +1283,7 @@ def run(args):
             header['clock_precision'] = 'log clock ±1 s (header)'
         if args.command == 'log':
             header.update(facts)
+            header.pop('open_at_fatal', None)  # given inside fatal=
         if args.command == 'perf':
             header.update(ram_total_mb=facts.get('ram_total_mb'), ram_peak_mb=facts.get('ram_peak_mb'), ram=RAM_SCOPE)
             if facts.get('compiles'):

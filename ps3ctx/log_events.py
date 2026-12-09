@@ -65,6 +65,7 @@ FS_MISSING = re.compile(
     r"'sys_fs_(?:stat|open|opendir)' failed with 0x[0-9a-fA-F]+ : CELL_ENOENT, [\u201c\"]([^\u201d\"]+)[\u201d\"]"
 )
 GAME_FILES = ('/dev_bdvd/', '/dev_hdd0/game/')
+OPEN_AT_FATAL = 60  # seconds before the first fatal error in which a game file still open was opened
 PART = re.compile(r'^(.*)\.(\d{2,3})$')  # a numbered part of a split file: name.000, name.001, ...
 SAVE = re.compile(r'\s*(cellSaveData\w+)\((?:.*?dirName=[\u201c"]([^\u201d"]*))?')
 MOVIE_EXT = ('.sfd', '.usm', '.pam', '.pamf', '.bik', '.mp4', '.m2v', '.avi')  # common PS3 video containers
@@ -931,6 +932,8 @@ class Detector:
             state[1] += 1
             state[2] = row.gtime
         if row.level == 'F':
+            if self.last_fatal is None:
+                self.open_at_fatal(row)
             self.last_fatal = row
         if row.level == 'F':
             self.fatal_notes(row)
@@ -1007,6 +1010,24 @@ class Detector:
             'see checks='
         )
         self.notes['network-off'] = [row, 1, text, 'network']
+
+    def open_at_fatal(self, row):
+        """The last game files the game opened shortly before the first fatal error, open or already closed: what it
+        was loading when it failed (a file the issue reports name, or one to check for damage)."""
+        still_open = {path: size for _, path, size in self.open_files.values()}
+        recent = sorted(
+            ((last, path) for path, (_, last) in self.opened_paths.items()
+             if path.startswith(GAME_FILES) and row.gtime - last.gtime <= OPEN_AT_FATAL),
+            key=lambda opened: opened[0].line,
+            reverse=True,
+        )[:3]
+        if recent:
+            self.facts['open_at_fatal'] = '; '.join(
+                f'{path} (opened {row.gtime - at.gtime:.1f} s before, '
+                + (f'still open, {human(still_open[path])}' if path in still_open else 'closed again')
+                + f') [line {at.line}]'
+                for at, path in recent
+            )
 
     def fatal_notes(self, row):
         """Causes a fatal error's own text names (a hooked tool, an empty cache file, a bad PARAM.SFO)."""

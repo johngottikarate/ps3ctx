@@ -378,6 +378,41 @@ class LogTests(unittest.TestCase):
         )
         self.assertNotIn('C:/RPCS3', header['checks'])
 
+    def test_last_game_files_opened_before_a_fatal_error(self):
+        pre = '·W 0:00:{} {{PPU[0x1000000] Thread (main_thread) [0x10]}} sys_fs: '
+        lines = [
+            'Current Time: 2026-04-01T12:00:00',
+            '·! 0:00:00.400000 SYS: Title: Some Game',
+            pre.format('01.000000') + "sys_fs_open(): fd=3, Regular file, '/dev_bdvd/PS3_GAME/USRDIR/old.bin', Mode: 0x0, "
+            'Flags: 0x0, Pos/Size: 0/1MB (0x0/0x100000), Read/Written: 0/0 (0x0/0x0)',
+            pre.format('05.000000') + "sys_fs_open(): fd=4, Regular file, '/dev_bdvd/PS3_GAME/USRDIR/a.bin', Mode: 0x0, "
+            'Flags: 0x0, Pos/Size: 0/0.5MB (0x0/0x80000), Read/Written: 0/0 (0x0/0x0)',
+            pre.format('05.100000') + "sys_fs_close(fd=4): Regular file, '/dev_bdvd/PS3_GAME/USRDIR/a.bin', Mode: 0x0, "
+            'Flags: 0x0, Pos/Size: 0.5MB/0.5MB (0x80000/0x80000), Read/Written: 0.5MB/0 (0x80000/0x0)',
+            pre.format('06.000000') + "sys_fs_open(): fd=5, Regular file, '/dev_hdd0/game/ABCD12345/USRDIR/b.ast', Mode: "
+            '0x0, Flags: 0x0, Pos/Size: 0/2MB (0x0/0x200000), Read/Written: 0/0 (0x0/0x0)',
+            '·F 0:01:03.000000 {PPU[0x1000001] Thread (Sim) [0x55e110]} VM: Access violation reading location 0x20 '
+            '(unmapped memory)',
+            pre.format('03.100000').replace('0:00:', '0:01:') + "sys_fs_open(): fd=6, Regular file, '/dev_bdvd/PS3_GAME/USRDIR/late.bin', "
+            'Mode: 0x0, Flags: 0x0, Pos/Size: 0/1MB (0x0/0x100000), Read/Written: 0/0 (0x0/0x0)',
+            '·F 0:01:03.200000 {PPU[0x1000001] Thread (Sim) [0x55e110]} VM: Access violation reading location 0x24 '
+            '(unmapped memory)',
+        ]
+        log = self.path / 'openfatal.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        header = query('log', 'summary')['header']
+        self.assertIn(
+            'the last game files the game opened before the first fatal error, the latest first (what it was loading '
+            'when it failed; the log does not say which one, if any, the failing code read): '
+            '/dev_hdd0/game/ABCD12345/USRDIR/b.ast (opened 57.0 s before, still open, 2.0 MB) [line 6]; '
+            '/dev_bdvd/PS3_GAME/USRDIR/a.bin (opened 58.0 s before, closed again) [line 4].',
+            header['fatal'],
+        )
+        self.assertNotIn('old.bin', header['fatal'])  # opened more than OPEN_AT_FATAL before
+        self.assertNotIn('late.bin', header['fatal'])  # opened after the first fatal error
+        self.assertNotIn('open_at_fatal', header)
+
     def test_game_asks_to_go_online_with_the_network_off(self):
         ask = (
             '·W 0:00:{:02}.000000 {{PPU[0x1000000] Thread (main_thread) [HLE:0x10, LR:0x20]}} cellNetCtl: '
