@@ -20,6 +20,7 @@ Found while preparing case 9, the first case whose right answer is that nothing 
 - **How the run ended.** Nothing said the player closed the game and it quit by itself. `ended=` now says how every run ended, and an RSX wait while RPCS3 stops emulation is marked as part of stopping.
 - **Frames that cannot be counted.** `frames=` said such a game may never have rendered, even after 24 minutes of play. It now gives the shaders RSX compiled and the last one's time.
 - **Compiler workers as quiet threads.** `quiet` listed 17 of RPCS3's PPU compiler workers as threads that went quiet through the end of the log. Compiler pools are left out now.
+- **A hint written for failures.** With no cause in the log, `known_issues` said that if the game froze, an RPCS3 bug was the likely cause. When the game quit by itself at the player's request, it now says the log shows no fault.
 
 ### Closed before it (a damaged file of the right size)
 

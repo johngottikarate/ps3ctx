@@ -1302,7 +1302,15 @@ def run(args):
                     'size of every disc file the game opened with the disc\'s, and with contents (`--contents`) their '
                     f'bytes; {disc_size_state()}.'
                 )
-            if not (ending or facts.get('missing_game_files') or facts.get('checks')):
+            quit_itself = 'and the game took the exit request and quit by itself' in str(facts.get('ended') or '')
+            if not (ending or facts.get('missing_game_files') or facts.get('checks')) and quit_itself:
+                hint += (
+                    ' This log shows no fault: no fatal error, no missing game files, none of the checks (damaged '
+                    'dump, license, firmware, caches, saves, hooked tools), and the game quit by itself when the '
+                    'player stopped it (ended=), so it was still running then. Known issues help here only with a '
+                    'problem the player saw while it ran.'
+                )
+            elif not (ending or facts.get('missing_game_files') or facts.get('checks')):
                 hint += (
                     ' This log shows no cause of its own: no fatal error, no missing game files and none of the '
                     'checks (damaged dump, license, firmware, caches, saves, hooked tools). If the game froze, an '
