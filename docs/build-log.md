@@ -340,3 +340,7 @@
 **Jonny** — **Run 34, case 12 third run** · 2026-12-09 -06:00 US Central
 
 **Jonny** — On Jonny's word ("Rerun case 12"): 8.75 with no raw-log reads (runs 32, 33: 7, 7.5). Both freezes, the blocked threads and RSX going silent with them were found; it read RSX as waiting on the game and listed it as ruled out, partly from RSX's slow end at the stop. Closed: the RSX hint says both readings fit and neither is ruled out; the stop-wait note says normal stops show such waits too; `gpu` events are no longer cut in the middle. 81 synthetic tests, 76 real-file checks.
+
+**Jonny** — **Run 35, case 12 fourth run** · 2026-12-09 -06:00 US Central
+
+**Jonny** — On Jonny's word ("Rerun case 12"): 9 with no raw-log reads (runs 32–34: 7, 7.5, 8.75). Both freezes and the stuck pattern found; RSX kept as a possibility to test (MoltenVK) rather than the likely side. No new gap: which side waited on which needs a Kernel Explorer dump taken while frozen.

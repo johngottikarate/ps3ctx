@@ -14,6 +14,8 @@ notes: `docs/releases/`.
 
 Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has no real dump with a deadlock among the game's locks yet; when a game freezes that way, its Log All dump becomes a check.
 
+Case 12's fourth run (run 35) scored 9 with no raw-log reads and showed no new gap: the half point it missed needs evidence the log does not hold (which side waited on which).
+
 ### Closed in this round (case 12, third run, run 34, 8.75/10, no raw reads)
 
 - **The RSX hint left room to pick a side.** It ended "the log alone does not say which side waited on which", and the session concluded RSX only went quiet because the game stopped sending frames. It now says both readings fit, neither is ruled out, and a Kernel Explorer dump taken while frozen, or an issue about an RSX hang, tells them apart.
