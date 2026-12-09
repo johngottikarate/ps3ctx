@@ -80,6 +80,9 @@ PATCH_LINE = re.compile(r"Applied patch \(hash='(?:[A-Z]+-)?([^']*)', descriptio
 WARN_CHANNELS = {'RSX', 'SYS', 'VK', 'GL', 'sys_rsx'}
 WARN_NOISE = re.compile(r'ROP reads from|NOPed out due to empty regions|\(\): Mapped address')
 FROZEN = 'Emulation has been frozen'
+# At a stop RPCS3 cuts short each thread's wait and says how long it had waited: 'sys_semaphore_wait' aborted (34.557083s)
+ABORTED = re.compile(r"^'([^']+)' aborted \((\d+(?:\.\d+)?)s\)$")
+WAIT_SHOWN = 8  # threads named in each group of waits at a stop
 # RPCS3 ends a failed check's message with the thread's last OS error code, whatever call set it.
 OS_ERROR = re.compile(r'\((?:error|errno)=')
 OS_ERROR_NOTE = (
@@ -981,6 +984,7 @@ class Detector:
         if row.level in ('E', 'F') and ('device lost' in low or 'vk_error_device_lost' in low):
             self.device_lost.append((row, len(self.boots) + 1))
         self.track_ending(row, msg, low)
+        self.track_abort(row, msg)
         if any(
             s in low
             for s in (
@@ -1179,6 +1183,59 @@ class Detector:
         if self.ending[kind] is None:
             self.ending[kind] = row
 
+    def track_abort(self, row, msg):
+        """Each wait RPCS3 cut short while stopping emulation: the thread, its call, how long it had waited, where."""
+        stop = self.ending['stopping']
+        if stop is None or row.gtime - stop.gtime > 5 or not (m := ABORTED.match(msg)) or not row.thread:
+            return
+        where = f'{row.library}: {row.addr:#x}' if row.library and row.addr is not None else (
+            f'{row.addr:#x}' if row.addr is not None else None
+        )
+        waits = self.ending.get('aborted') or []
+        waits.append((row, m[1], float(m[2]), where))
+        self.ending['aborted'] = waits
+
+    def waits_at_stop(self, since, ending):
+        """When RPCS3 stopped the game: the threads that had blocked at the same moment (the freeze, when the game
+        hung), and the game's threads that were not waiting long (still running, as a polling loop would)."""
+        waits = ending.get('aborted') or []
+        fall = self.frame_fall(since, ending)
+        # Only once the picture had stopped: then the waits that began after the last interval at the normal frame rate
+        # are the freeze. Threads that sat idle since the game started (a healthy game has many) are left out.
+        # When RPCS3 froze emulation on an error, every thread stopped there: fatal= is the account, not these waits.
+        if not waits or ending['frozen'] or fall is None or fall[1] >= fall[0] / 2:
+            return ''
+        long = [(row.gtime - secs, row, call, secs, where) for row, call, secs, where in waits if secs >= 1]
+        long = [w for w in long if w[0] >= fall[3]]
+        group = []
+        for start, *_ in long:
+            members = [w for w in long if start <= w[0] <= start + 1]
+            if len(members) >= len(group):
+                group = members
+        text = ''
+        if len(group) >= 3:
+            group.sort(key=lambda w: w[0])
+            named = [f'{row.thread} ({call}, {secs:.1f} s)' for _, row, call, secs, _ in group[:WAIT_SHOWN]]
+            more = len(group) - WAIT_SHOWN
+            span = f'{stamp(group[0][0])}' + (f'–{stamp(group[-1][0])}' if group[-1][0] - group[0][0] >= 0.01 else '')
+            text += (
+                f'. When RPCS3 stopped it, {len(group)} threads had been waiting since {span}, within a second of each '
+                f'other (RPCS3 gives each wait\'s length as it cuts it short, lines {group[0][1].line}–'
+                f'{max(w[1].line for w in group)}): ' + ', '.join(named) + (f' and {more} more' if more > 0 else '')
+                + '. Threads that blocked together at one moment mark when the game stopped making progress'
+            )
+        busy = [
+            f'{row.thread} ({call}{", at " + where if where else ""})'
+            for row, call, secs, where in waits
+            if secs < 1 and not row.thread.startswith(('vjob', 'SPURS', '_')) and call != 'MFC Events read'
+        ]
+        if busy and text:
+            text += (
+                f'; not waiting long then (running, or a short sleep in a loop): '
+                + ', '.join(busy[:WAIT_SHOWN]) + (f' and {len(busy) - WAIT_SHOWN} more' if len(busy) > WAIT_SHOWN else '')
+            )
+        return text
+
     def ended(self, last):
         """How the run ended, so a run that ended normally is not read as a freeze, and the reverse. A log with more
         than one boot says how each ended (boots=), and ended= is the last boot of the game."""
@@ -1191,7 +1248,12 @@ class Detector:
             )
             return
         if len(boots) == 1:
-            self.facts['ended'] = self.ending_text(self.ending, last)
+            since = self.boot[0].gtime if self.boot[0] is not None else 0
+            self.facts['ended'] = (
+                self.ending_text(self.ending, last)
+                + self.frames_before_stop(since, self.ending)
+                + self.waits_at_stop(since, self.ending)
+            )
             return
         firmware = lambda path: bool(path) and '/dev_flash/' in path.replace('\\', '/') + '/'  # noqa: E731
         games = [b for b in boots if not firmware(b[1])]
@@ -1202,6 +1264,7 @@ class Detector:
             start = f'{stamp(row.gtime)} [line {row.line}]' if row is not None else 'the log start'
             text = self.ending_text(ending, last, final=(n == len(boots)))
             text += self.frames_before_stop(row.gtime if row is not None else 0, ending)
+            text += self.waits_at_stop(row.gtime if row is not None else 0, ending)
             parts.append(f'{n}) from {start}, {what}: {text}')
         shown = parts if len(parts) <= BOOTS_SHOWN else parts[: BOOTS_SHOWN - 1] + [f'… {len(parts) - BOOTS_SHOWN + 1} more'] + parts[-1:]
         self.facts['boots'] = (
@@ -1214,14 +1277,15 @@ class Detector:
             f'in boot {n} of {len(boots)} (boots=), the last of the game: '
             + self.ending_text(final[2], last, final=(n == len(boots)))
             + self.frames_before_stop(final[0].gtime if final[0] is not None else 0, final[2])
+            + self.waits_at_stop(final[0].gtime if final[0] is not None else 0, final[2])
         )
 
-    def frames_before_stop(self, since, ending):
-        """Whether the picture was still moving when the player or RPCS3 stopped a boot: the frames in the counter's
-        last interval up to the stop against the boot's earlier ones. Only when the counter counts frames."""
+    def frame_fall(self, since, ending):
+        """The frames before a boot's stop: (frames per 10 s before, in the last interval, its end, and the start of the
+        last interval at the earlier rate), or None when the counter does not count frames or is too short."""
         stop = ending['request'] or ending['stopping']
         if stop is None or self.facts.get('frames'):
-            return ''
+            return None
         rows = self.db.execute(
             "SELECT gtime,json_extract(fields,'$.per_10s') FROM events WHERE type='rate' AND gtime>? AND gtime<=? "
             "AND json_extract(fields,'$.per_10s') IS NOT NULL ORDER BY gtime",
@@ -1229,11 +1293,21 @@ class Detector:
         ).fetchall()
         rows = [r for r in rows if r[0] > stop.gtime - 10] and rows
         if len(rows) < 4:
-            return ''
+            return None
         before = median(v for _, v in rows[:-1])
         end_at, at_stop = rows[-1]
         if before < FRAME_TRUST:
+            return None
+        good = [r for r in rows if r[1] >= before / 2]
+        return before, at_stop, end_at, (good[-1][0] - 10 if good else since)
+
+    def frames_before_stop(self, since, ending):
+        """Whether the picture was still moving when the player or RPCS3 stopped a boot: the frames in the counter's
+        last interval up to the stop against the boot's earlier ones. Only when the counter counts frames."""
+        fall = self.frame_fall(since, ending)
+        if fall is None:
             return ''
+        before, at_stop, end_at, _ = fall
         if at_stop < before / 2:
             return (
                 f'. Frames per 10 s fell to {at_stop:g} in the interval up to the stop (ending {stamp(end_at)}), from '

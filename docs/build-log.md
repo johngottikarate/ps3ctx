@@ -328,3 +328,7 @@
 **Jonny** — **Run 32, case 12 (Portal 2 on macOS, another player's log)** · 2026-12-09 -06:00 US Central
 
 **Jonny** — On Jonny's word ("Start run 32"): the first blind case from another player's machine, the log attached to RPCS3 issue 20048 (macOS, Apple M4 Pro, two boots that both froze while loading, no fatal error). It scored 7: boot 2's freeze, the stopped loader threads and main_thread's polling loop found, the dump checked, a newer build and a Kernel Explorer dump advised; but five raw reads for thread states RPCS3 wrote with no fatal error, boot 1 called fine, and no link to RSX. Closed: those states are `context` events and `thread_states=`, and each stop in `boots=` says whether the frames fell before it. One synthetic test, seven mutations caught; P2.44 on the Portal 2 log (lab only). 79 synthetic tests, 76 real-file checks.
+
+**Jonny** — **Run 33, case 12 rerun** · 2026-12-09 -06:00 US Central
+
+**Jonny** — On Jonny's word ("Rerun case 12"): 7.5 (run 32: 7). Both freezes found and the thread states read through the tools; three raw reads remained (the waits RPCS3 cut short at each stop, and one register dump) and no link to RSX. Closed: each stop whose frames had fallen names the threads that blocked together and since when, and the game threads still running; not for threads idle since before the last normal interval or after RPCS3 froze emulation on an error (only Portal 2's two freezes get it among 41 real logs). Ten mutations and a two-sided test caught; P2.44 extended. 80 synthetic tests, 76 real-file checks.

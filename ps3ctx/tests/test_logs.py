@@ -427,7 +427,7 @@ class LogTests(unittest.TestCase):
         before the player stopped them, against a third that was still moving."""
         lines = ['Current Time: 2026-04-01T12:00:00']
 
-        def boot(start, counts, stop):
+        def boot(start, counts, stop, waits=()):
             lines.append(f'·! 0:{start // 60:02d}:{start % 60:02d}.000000 SYS: Path: C:/games/Some Game/PS3_GAME/USRDIR/EBOOT.BIN')
             total = 0
             for i, count in enumerate(counts):
@@ -438,8 +438,14 @@ class LogTests(unittest.TestCase):
             lines.append(f'·! 0:{stop // 60:02d}:{stop % 60:02d}.000000 SYS: Requesting game to exit...')
             lines.append(f'·E 0:{stop // 60:02d}:{stop % 60:02d}.900000 SYS: The game did not react to the exit request in time. Terminating manually...')
             lines.append(f'·! 0:{stop // 60:02d}:{stop % 60:02d}.950000 SYS: Stopping emulator...')
+            for thread, where, call, secs in waits:
+                lines.append(
+                    f'·W 0:{stop // 60:02d}:{stop % 60:02d}.960000 {{PPU[0x1000001] Thread ({thread}) [{where}]}} PPU: '
+                    f"'{call}' aborted ({secs}s)"
+                )
 
-        boot(0, [0, 300, 300, 300, 300, 40], 58)
+        # The picture stopped, but only two threads blocked: not a group.
+        boot(0, [0, 300, 300, 300, 300, 40], 58, [('IOJob0', 'tier0_ps3: 0x001fdde0', 'sys_semaphore_wait', '9.000000')] * 2)
         lines += [
             '·! 0:01:05.000000 {PPU[0x1000015] Thread (GlobPool0) [0x0003dfc4]} PPU: ',
             '',
@@ -459,8 +465,33 @@ class LogTests(unittest.TestCase):
             '[001fc5cc]  41 82 ff f8: beq        cr0,0x1fc5c4 ',
             '·! 0:01:05.100000 {PPU[0x1000015] Thread (GlobPool0) [0x0003dfc4]} sys_tty: back',
         ]
-        boot(70, [0, 300, 300, 300, 300, 0], 128)
-        boot(140, [0, 300, 300, 300, 300, 290], 198)
+        # Threads that end mid-run also have a wait cut short: only those at a stop count.
+        lines += [
+            f"·W 0:02:00.000000 {{PPU[0x1000009] Thread (Bink {n}) [liblv2: 0x00134eac]}} PPU: '_sys_ppu_thread_exit' aborted (30.000000s)"
+            for n in range(3)
+        ]
+        boot(
+            70,
+            [0, 300, 300, 300, 300, 0],
+            128,
+            [
+                ('IOJob0', 'tier0_ps3: 0x001fdde0', 'sys_semaphore_wait', '15.500000'),
+                ('fios mediathread 2', 'liblv2: 0x00135ae0', '_sys_lwcond_queue_wait', '15.500000'),
+                ('main_thread', 'tier0_ps3: 0x001fcfb0', 'sys_timer_usleep', '0.000070'),
+                ('GlobPool0', 'tier0_ps3: 0x001fdd58', 'sys_semaphore_wait', '15.400000'),
+                # Idle since the boot: more of them than the threads that blocked at the freeze.
+                *[(f'idle {n}', 'libsre: 0x0019948c', 'sys_event_queue_receive', '55.000000') for n in range(4)],
+                # Busy: short waits, more of them than the blocked threads too.
+                *[(f'busy {n}', 'steamclient_ps3: 0x0173e6a8', 'sys_timer_usleep', '0.000900') for n in range(3)],
+            ],
+        )
+        boot(
+            140,
+            [0, 300, 300, 300, 300, 290],
+            198,
+            # Three blocked, but the picture was still moving: threads wait in a running game too.
+            [('IOJob0', 'tier0_ps3: 0x001fdde0', 'sys_semaphore_wait', '9.000000')] * 3,
+        )
         log = self.path / 'portal.txt'
         log.write_text('\n'.join(lines), encoding='utf-8')
         query('log', 'index', str(log))
@@ -474,13 +505,29 @@ class LogTests(unittest.TestCase):
             header['boots'],
         )
         self.assertIn('Frames per 10 s fell to 0 in the interval up to the stop (ending 2:10.000)', header['boots'])
+        self.assertIn(
+            'When RPCS3 stopped it, 3 threads had been waiting since 1:53.460–1:53.560, within a second of each other',
+            header['boots'],
+        )
+        self.assertIn(
+            ': IOJob0 (sys_semaphore_wait, 15.5 s), fios mediathread 2 (_sys_lwcond_queue_wait, 15.5 s), GlobPool0 '
+            '(sys_semaphore_wait, 15.4 s). Threads that blocked together at one moment mark when the game stopped '
+            'making progress; not waiting long then (running, or a short sleep in a loop): main_thread '
+            '(sys_timer_usleep, at tier0_ps3: 0x1fcfb0), busy 0 (sys_timer_usleep, at steamclient_ps3: 0x173e6a8), '
+            'busy 1 (sys_timer_usleep, at steamclient_ps3: 0x173e6a8), busy 2 (sys_timer_usleep, at steamclient_ps3: '
+            '0x173e6a8); 3)',
+            header['boots'],
+        )
+        self.assertNotIn('Bink', header['boots'])
+        self.assertNotIn('idle 0', header['boots'])
+        self.assertNotIn('had been waiting', header['ended'])
         self.assertTrue(
             header['ended'].endswith('Frames held at about 300 per 10 s up to the stop: the picture was moving'),
             header['ended'],
         )
         self.assertTrue(
             header['thread_states'].startswith(
-                'RPCS3 wrote thread states with no fatal error 1 time: 1:05.000 [line 18] (main_thread).'
+                'RPCS3 wrote thread states with no fatal error 1 time: 1:05.000 [line 20] (main_thread).'
             ),
             header['thread_states'],
         )
@@ -492,6 +539,31 @@ class LogTests(unittest.TestCase):
             'state): 00[]; call stack 0x36bcc0 < 0x36d0d8; instructions RPCS3 printed from 0x1fc5c0 (its CTR): '
             '0x1fc5c0 stdu r1,-0x40(r1) | 0x1fc5c4 mftb r3 | 0x1fc5c8 cmpwi cr0,r3,0 | 0x1fc5cc beq cr0,0x1fc5c4',
         )
+
+    def test_no_stop_waits_after_rpcs3_froze_emulation(self):
+        """After RPCS3 froze emulation on an error, the threads waiting at the stop stopped there too: fatal= explains
+        them, so the stop does not name them as the game's freeze."""
+        for frozen in (False, True):
+            lines = ['Current Time: 2026-04-01T12:00:00', '·! 0:00:00.000000 SYS: Path: C:/games/Some Game/PS3_GAME/USRDIR/EBOOT.BIN']
+            for i, total in enumerate([0, 300, 600, 900, 1200, 1200, 1200]):
+                lines.append(f'·! 0:00:{10 * (i + 1):02d}.000000 {{PPU Syscall Usage Thread}} PPU: Usage')
+                lines.append(f'  ⁂ sys_rsx_context_attribute [{total + 1000}]')
+            if frozen:
+                lines.append('·W 0:00:45.000000 {PPU[0x1000027] Thread (worker) [0x00a50f20]} SYS: Emulation has been frozen! You can either use debugger tools to inspect current emulation state or terminate it.')
+            lines += ['·! 0:01:08.000000 SYS: Stopping emulator...']
+            lines += [
+                f"·W 0:01:08.100000 {{PPU[0x100000{n}] Thread (worker {n}) [tier0_ps3: 0x001fdde0]}} PPU: 'sys_semaphore_wait' aborted (23.000000s)"
+                for n in range(3)
+            ]
+            log = self.path / f'frozen-{frozen}.txt'
+            log.write_text('\n'.join(lines), encoding='utf-8')
+            query('log', 'index', str(log))
+            ended = query('log', 'summary')['header']['ended']
+            with self.subTest(frozen=frozen):
+                if frozen:
+                    self.assertNotIn('had been waiting', ended)
+                else:
+                    self.assertIn('When RPCS3 stopped it, 3 threads had been waiting since 0:45.100', ended)
 
     def test_graphics_driver_lost_the_gpu(self):
         request = '·! 0:00:25.000000 SYS: Requesting game to exit...'

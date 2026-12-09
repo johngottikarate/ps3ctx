@@ -14,7 +14,14 @@ notes: `docs/releases/`.
 
 Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has no real dump with a deadlock among the game's locks yet; when a game freezes that way, its Log All dump becomes a check.
 
-### Closed in this round (case 12, Portal 2 on macOS, run 32, 7/10, 5 raw reads)
+### Closed in this round (case 12 rerun, run 33, 7.5/10, 3 raw reads)
+
+Run 32's gaps held: the thread states were read through the tools and boot 1's freeze was found.
+
+- **The waits RPCS3 cuts short at a stop.** RPCS3 logs each one with its length (`'sys_semaphore_wait' aborted (34.557083s)`), so threads that blocked at the same moment give the time the game stopped making progress; nothing summarized them, and the session read both boots' stop lines raw. When the frames had fallen before a stop, `boots=` and `ended=` now name the threads that blocked within a second of each other (Portal 2: seven at 2:06.14, nine at 3:46.03–3:46.46) and the game threads not waiting long then, with their place. Threads idle since before the last normal interval, and stops after RPCS3 froze emulation on an error, are left out: of 41 real logs only Portal 2's two freezes get it (P2.44).
+- Left open: the session also read one thread's registers, which the `context` event keeps in its fields but the MCP timeline does not print. The loop and call stack it does print were enough for the diagnosis.
+
+### Closed before it (case 12, Portal 2 on macOS, run 32, 7/10, 5 raw reads)
 
 The first blind case from another player's machine (RPCS3 issue 20048: macOS, Apple M4 Pro, two boots that both froze while loading, no fatal error).
 
