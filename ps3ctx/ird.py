@@ -342,7 +342,9 @@ def dump_place(db):
     path, disc = found.get('Path', ''), found.get('Disc', '')
     if path.lower().endswith('.iso'):
         return 'iso', path
-    if disc and not disc.startswith('/'):
+    # From an ISO, RPCS3 names its virtual device (/vfsv0_virtual_iso_overlay_fs_dev/); on Linux and macOS a folder copy
+    # starts with / too.
+    if disc and not disc.startswith('/vfsv0_'):
         return 'folder', disc
     return None, None
 

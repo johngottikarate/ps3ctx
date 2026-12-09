@@ -80,6 +80,8 @@ class Mask:
         )
         # RPCS3 writes both C:\Users\name and C:/Users/name.
         value = re.sub(r'''(?i)([a-z]:[\\/]+users[\\/]+)[^\\/\s'"`]+''', r'\1<redacted>', value)
+        # And on Linux /home/name, on macOS /Users/name.
+        value = re.sub(r'''(?<![\w:])(/(?:home|Users)/)[^/\s'"`<]+''', r'\1<redacted>', value)
         for token in self.literals:
             value = value.replace(token, '<redacted>')
         return value

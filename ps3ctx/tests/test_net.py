@@ -146,7 +146,12 @@ class CaptureTests(unittest.TestCase):
 
     def test_forward_slash_profile_paths_are_masked(self):
         mask = Mask(self.temp)
-        for value in ("Image file `C:/Users/someone/work/a.png' missing", r'C:\Users\someone\a.txt'):
+        for value in (
+            "Image file `C:/Users/someone/work/a.png' missing",
+            r'C:\Users\someone\a.txt',
+            'Disc: /home/someone/games/X/',
+            "Path: '/Users/someone/x.iso'",
+        ):
             self.assertNotIn('someone', mask.text(value))
             self.assertIn('<redacted>', mask.text(value))
 
