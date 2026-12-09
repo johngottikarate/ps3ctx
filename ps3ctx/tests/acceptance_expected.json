@@ -551,7 +551,7 @@
       {"run": ["perf"], "expect": [
         {"header": {"compiles": {"prefix": "PPU code modules: 311 compiled"}}}]},
       {"run": ["timeline", "--type", "gpu"], "expect": [
-        {"row": {"line": 156991, "summary": {"has": "(while RPCS3 was stopping emulation: it waits for each thread to end)"}}}]},
+        {"row": {"line": 156991, "summary": {"has": "(while RPCS3 was stopping emulation; normal stops show such waits too, so it does not show the thread was stuck)"}}}]},
       {"run": ["log", "index", "{prostreet_1518}"]},
       {"run": ["log", "summary"], "expect": [
         {"header": {"ended": {"prefix": "the player stopped the game from RPCS3 at 13:54.222 [line 69415], and the game took the exit request and quit by itself at 13:54.785 [line 69471] (status 0)"}}}]},

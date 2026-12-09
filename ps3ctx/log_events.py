@@ -979,7 +979,10 @@ class Detector:
         if 'vulkan device lost' in low or ('rsx::thread' in low and 'too sleepy' in low):
             text = msg
             if self.ending['stopping'] and 'too sleepy' in low:
-                text += ' (while RPCS3 was stopping emulation: it waits for each thread to end)'
+                text += (
+                    ' (while RPCS3 was stopping emulation; normal stops show such waits too, so it does not show the '
+                    'thread was stuck)'
+                )
             self.emit('gpu', row, text, what='device-lost' if 'device lost' in low else 'rsx-sleepy')
         if row.level in ('E', 'F') and ('device lost' in low or 'vk_error_device_lost' in low):
             self.device_lost.append((row, len(self.boots) + 1))
@@ -1262,7 +1265,9 @@ class Detector:
             return text + (
                 ', at the moment the threads above blocked: the graphics side stopped with the game. A game waits on '
                 'RSX every frame, so a freeze where RSX goes silent with the game\'s threads points to the graphics '
-                'emulation (RSX) first; the log alone does not say which side waited on which'
+                'emulation (RSX) first. The log alone does not say which side waited on which: the game no longer sending '
+                'frames and RSX no longer answering both fit, so neither is ruled out; a Kernel Explorer dump taken '
+                'while frozen, or an issue for this game about an RSX hang, tells them apart'
             )
         if blocked and last < blocked[0] - 1:
             return text + (

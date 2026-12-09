@@ -1436,6 +1436,7 @@ def run(args):
                         'missing',
                         'note',
                         'kernel',
+                        'gpu',
                     )
                     and row['fields'].get('level') != 'F'
                 ):  # written by ps3ctx, or a fatal error: must arrive whole

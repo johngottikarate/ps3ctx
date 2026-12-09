@@ -353,7 +353,7 @@ class LogTests(unittest.TestCase):
                 self.assertTrue(ended.startswith(expected), ended)
                 if name == 'closed':
                     gpu = query('timeline', '--type', 'gpu')['results'][0]['summary']
-                    self.assertTrue(gpu.endswith('(while RPCS3 was stopping emulation: it waits for each thread to end)'))
+                    self.assertTrue(gpu.endswith('(while RPCS3 was stopping emulation; normal stops show such waits too, so it does not show the thread was stuck)'))
 
     def test_logs_from_other_players(self):
         """Shapes from logs attached to RPCS3 issues: several boots in one log, a firmware boot first, a laptop's two
@@ -570,7 +570,7 @@ class LogTests(unittest.TestCase):
         """Portal 2 (RPCS3 issue 20048): RSX logged a warning every frame and went silent when the game's threads
         blocked. The stop says so only when RSX had logged steadily and stopped well before the stop."""
         cases = {
-            'together': (34.6, 44.6, 6, 'at the moment the threads above blocked: the graphics side stopped with the game'),
+            'together': (34.6, 44.6, 6, 'the game no longer sending frames and RSX no longer answering both fit, so neither is ruled out'),
             'before': (32.0, 42.0, 6, 'before the threads above blocked: the graphics side stopped first'),
             'sparse': (35.2, 45.2, 2, None),
             'recent': (54.0, 64.0, 6, None),

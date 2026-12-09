@@ -336,3 +336,7 @@
 **Jonny** — **RSX at a freeze** · 2026-12-09 -06:00 US Central
 
 **Jonny** — On Jonny's word ("RSX hint first"): both case 12 runs missed that the graphics side stopped with the game. When the frames fell before a stop and RSX had logged steadily, the stop now says when RSX went silent and whether with the blocked threads, before or after them, and the `known_issues` hint points to RSX or graphics hangs first. Only Portal 2's boot 1 gets it among 41 real logs. Six mutations caught across four cases (together, before, sparse, too close to the stop). 81 synthetic tests, 76 real-file checks.
+
+**Jonny** — **Run 34, case 12 third run** · 2026-12-09 -06:00 US Central
+
+**Jonny** — On Jonny's word ("Rerun case 12"): 8.75 with no raw-log reads (runs 32, 33: 7, 7.5). Both freezes, the blocked threads and RSX going silent with them were found; it read RSX as waiting on the game and listed it as ruled out, partly from RSX's slow end at the stop. Closed: the RSX hint says both readings fit and neither is ruled out; the stop-wait note says normal stops show such waits too; `gpu` events are no longer cut in the middle. 81 synthetic tests, 76 real-file checks.
