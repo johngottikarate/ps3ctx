@@ -319,4 +319,8 @@
 
 **Jonny** — **The graphics driver losing the GPU** · 2026-12-09 09:15 -06:00 US Central
 
-**Jonny** — On Jonny's OK ("Yes, do it"): `gpu_lost=` for a `VK_ERROR_DEVICE_LOST`, whether RPCS3 stopped on it or replaced its renderer and went on (UFC Undisputed 3, RPCS3 issue 20195), with the warning that frames counted after it are the game's requests, not pictures on screen; the `known_issues` hint no longer calls such a log fault-free. One synthetic test, four mutations caught. 78 synthetic tests, 75 real-file checks. P2.39 checks them on the FIFA log and the endings of three others; nine mutations are caught. 73 synthetic tests, 71 real-file checks.
+**Jonny** — On Jonny's OK ("Yes, do it"): `gpu_lost=` for a `VK_ERROR_DEVICE_LOST`, whether RPCS3 stopped on it or replaced its renderer and went on (UFC Undisputed 3, RPCS3 issue 20195), with the warning that frames counted after it are the game's requests, not pictures on screen; the `known_issues` hint no longer calls such a log fault-free. One synthetic test, four mutations caught. 78 synthetic tests, 75 real-file checks.
+
+**Jonny** — **Release 1.0.1** · 2026-12-09 09:40 -06:00 US Central
+
+**Jonny** — On Jonny's OK ("Yes, do both"): version 1.0.1 with the fixes from other players' logs, notes in `docs/releases/v1.0.1.md`, tag `v1.0.1`. P2.39 checks them on the FIFA log and the endings of three others; nine mutations are caught. 73 synthetic tests, 71 real-file checks.
