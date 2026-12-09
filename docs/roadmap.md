@@ -2,11 +2,12 @@
 
 ## Release
 
-Version 0.9.0: GPL-2.0-only, installable with `pip install .` (the `ps3ctx` command), and its unit tests run on GitHub
-for Windows, Linux and macOS at every push. The repository's history was checked for logs, EBOOTs, keys, user names,
-passwords, IPs and the Blitz EBOOT's hidden strings before any thought of going public; none were found. 1.0 waits on
-two or three blind runs on new games that score 9 or more without exposing a new gap. Jonny made the repository public
-on 2026-12-08, and 0.9.0 is on GitHub as a pre-release.
+Version 1.0.0 (2026-12-09): GPL-2.0-only, installable with `pip install .` (the `ps3ctx` command), and its unit tests
+run on GitHub for Windows, Linux and macOS at every push. The repository's history was checked for logs, EBOOTs, keys,
+user names, passwords, IPs and the Blitz EBOOT's hidden strings before any thought of going public; none were found.
+Jonny made the repository public on 2026-12-08 with 0.9.0 as a pre-release; 1.0 waited on blind runs on new games that
+score 9 or more, and runs 29–31 (FIFA 15, Plants vs. Zombies: Garden Warfare, Fight Night Round 4: 10, 9.5, 9.5) met
+it. Release notes: `docs/releases/`.
 
 ## Open gaps
 
