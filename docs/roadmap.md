@@ -2,9 +2,15 @@
 
 ## Open gaps
 
-Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: `missing` covers only split-file parts, so look for other strong signs of a damaged game copy without flagging probes. Then: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has no real dump with a deadlock among the game's locks yet; when a game freezes that way, its Log All dump becomes a check.
+Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has no real dump with a deadlock among the game's locks yet; when a game freezes that way, its Log All dump becomes a check.
 
-### Closed in this round (a Kernel Explorer dump from a frozen game)
+### Closed in this round (other signs of a damaged game copy)
+
+- **A disc file cut short.** `missing` caught only a missing part of a split file. A file cut short leaves nothing in the log: RPCS3 returns what is there and the game fails later (Armored Core 4 with half of `bind/app.001` crashed 0.7 s after reading it, ten files later). `disc` now compares the size RPCS3 logged for every disc file the game opened with the disc's own size from its IRD, and the summary points there when a fatal error has no place in RPCS3's code and no other cause shows. Every opened disc file in seven games' saved logs matches, so the check stays quiet on good dumps.
+- **A look-up that differs only in case.** From an ISO, RPCS3 matches names by their exact case, so Split/Second's look-up of `Deferred` (the disc has `DEFERRED`) was called a missing folder. It is now listed apart, not as missing.
+- **IRD names ending in a dot.** Saints Row 2's IRD lists `bitmaps_ps3.` in its long names; the dot is now dropped, so the file is found.
+
+### Closed before it (a Kernel Explorer dump from a frozen game)
 
 - **The frozen dump's own evidence.** A dump taken during the Blitz SPU0 freeze showed Raw SPU 0 with the `STOP` flag, the freeze itself, which `kernel` listed on its SPU line without saying what it meant. It now names stopped SPU threads first and points to their stop code. The same dump had a `Zombie` thread and main_thread at `sys_timer_usleep (0 s)`, a sleep loop, which the status legend did not explain; it now does.
 

@@ -696,7 +696,8 @@ PLAYER_VIEW = (
 
 
 def disc_view(db, facts, args):
-    """The game's failed look-ups of disc files against the disc's own file list, from its IRD files (online)."""
+    """The game's failed look-ups of disc files against the disc's own file list, and the sizes of the disc files it
+    opened against the disc's, from its IRD files (online)."""
     from . import online
     from .ird import disc_check, disc_misses
 
@@ -717,12 +718,27 @@ def disc_view(db, facts, args):
         )
     elif not readable:
         verdict = 'No IRD file for this disc could be read, so which disc files exist is unknown.'
-    elif found['missing']:
-        shown = ', '.join(f"{m['path']} [line {m['line']}]" for m in found['missing'][:10])
-        verdict = (
-            f"The disc has {len(found['missing'])} file(s) or folder(s) the game could not find in this dump: {shown}. "
-            'The dump is incomplete or damaged: dump the disc again (or restore those files).'
-        )
+    elif found['missing'] or found['size_differs']:
+        verdict = ''
+        if found['missing']:
+            shown = ', '.join(f"{m['path']} [line {m['line']}]" for m in found['missing'][:10])
+            verdict = (
+                f"The disc has {len(found['missing'])} file(s) or folder(s) the game could not find in this dump: "
+                f'{shown}. '
+            )
+        if found['size_differs']:
+            shown = ', '.join(
+                f"{d['path']} is {d['size_in_dump']:,} bytes here, {disc_sizes(d)} bytes on the disc [line {d['line']}]"
+                for d in found['size_differs'][:10]
+            )
+            verdict += (
+                f"{len(found['size_differs'])} disc file(s) the game opened differ in size from the disc's: {shown}. "
+                'A disc file\'s size is fixed, so that file was cut short, padded or replaced; a file cut short reads '
+                'without an error in the log, and the game fails only when it uses the missing data. '
+            )
+        verdict += 'The dump is incomplete or damaged: dump the disc again (or restore those files).'
+        if found['size_same'] and not found['size_differs']:
+            verdict += f" The {found['size_same']} disc file(s) the game opened have the disc's size."
     else:
         verdict = (
             f"All {len(misses)} disc path(s) the game could not find are also absent from the disc (it looks for "
@@ -730,6 +746,11 @@ def disc_view(db, facts, args):
             if misses
             else 'The game found every disc path it looked for.'
         )
+        if found['size_same']:
+            verdict += (
+                f" All {found['size_same']} disc file(s) the game opened have the disc's size, so none was cut short "
+                '(a size check cannot see changed bytes in a file of the right size).'
+            )
     header = {
         'serial': serial,
         'irds_read': [
@@ -739,20 +760,49 @@ def disc_view(db, facts, args):
         'failed_lookups': len(misses),
         'missing_from_dump': len(found['missing']),
         'not_on_disc': len(found['absent_on_disc']),
+        'opened': found['opened'],
+        'size_same': found['size_same'],
+        'size_differs': len(found['size_differs']),
         'verdict': verdict,
     }
-    rows = [dict(m, type='missing-from-dump') for m in found['missing']]
+    rows = [dict(m, type='missing-from-dump') for m in found['missing']] + [
+        dict(d, type='size-differs') for d in found['size_differs']
+    ]
+    if found['case_only']:
+        shown = ', '.join(
+            f"{c['path']} (the disc has {c['disc_name']}) [line {c['line']}]" for c in found['case_only'][:5]
+        )
+        note = (
+            f"{len(found['case_only'])} failed look-up(s) differ from a disc name only in letter case: {shown}. RPCS3 "
+            'reads an ISO matching each name by its exact case, so these fail from an ISO whatever the dump; they '
+            'are not files missing from it.'
+        )
+        header['case_only'] = len(found['case_only'])
+        header['case_note'] = note
+        rows += [dict(c, type='case-only') for c in found['case_only']]
     if args.json:
         print(json.dumps({'header': header, 'results': rows}))
         return
+    case_only = f", {len(found['case_only'])} differing from a disc name only in case" if found['case_only'] else ''
     print(
         f"Disc files of {serial} from {len(readable)} IRD file(s) ({count} files): {len(misses)} failed disc "
         f"look-up(s) in the log, {len(found['missing'])} of them files the disc has, {len(found['absent_on_disc'])} "
-        'not on the disc.'
+        f"not on the disc{case_only}; {found['opened']} disc file(s) opened, {found['size_same']} with the disc's size, "
+        f"{len(found['size_differs'])} with another."
     )
     print(verdict)
-    for m in found['missing'][:None if args.full else 40]:
+    if found['case_only']:
+        print(header['case_note'])
+    for m in found['missing'][: None if args.full else 40]:
         print(f"  {m['path']} ({m['kind']}): {m['call']} {m['error']} [line {m['line']}]")
+    for d in found['size_differs'][: None if args.full else 40]:
+        print(
+            f"  {d['path']}: {d['size_in_dump']:,} bytes in this dump, {disc_sizes(d)} on the disc [line {d['line']}]"
+        )
+
+
+def disc_sizes(d):
+    return ' or '.join(f'{s:,}' for s in d['size_on_disc'])
 
 
 def issues_view(db, facts, args, mask):
@@ -910,6 +960,14 @@ CALLS_SCOPE = (
 )
 # Where a label's explanation came from: notes of the project that found it, not files a case or ps3ctx has.
 SOURCE_NOTE = "the Blitz revival project's own notes; not shipped with ps3ctx or in this case"
+
+
+def disc_size_state():
+    from . import online
+
+    if online.enabled('disc'):
+        return 'that check is on here'
+    return 'it needs network use for the disc check (PS3CTX_ONLINE=disc), which is off here'
 
 
 def disc_check_note():
@@ -1155,6 +1213,13 @@ def run(args):
                     f" The fatal error is in RPCS3's own code ({where}, {function}) and the log shows no other cause "
                     '(no missing game files, none of the checks): that is an RPCS3 bug, not the game or the PC, and '
                     'known issues tell whether it is already reported and from which build it broke.'
+                )
+            if ending and not function and not (facts.get('missing_game_files') or facts.get('checks')):
+                hint += (
+                    ' The fatal error has no place in RPCS3\'s own code and the log shows no other cause. A damaged '
+                    'dump can end this way with no error before it: a disc file cut short reads normally, and the game '
+                    'fails only when it uses the missing data. disc_files (CLI `disc`) compares the size of every '
+                    f'disc file the game opened with the disc\'s; {disc_size_state()}.'
                 )
             if not (ending or facts.get('missing_game_files') or facts.get('checks')):
                 hint += (

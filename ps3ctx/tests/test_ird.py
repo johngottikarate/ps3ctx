@@ -33,8 +33,9 @@ def record(name, extent, size, folder=False):
     return bytes([len(data)]) + data[1:]
 
 
-def image(joliet):
-    """A tiny disc header: PS3_GAME/USRDIR/w.000 and w.001, with Joliet (long) names or primary ones (;1)."""
+def image(joliet, extra=()):
+    """A tiny disc header: PS3_GAME/USRDIR/w.000 and w.001 (and extra (name, size) files there), with Joliet (long)
+    names or primary ones (;1)."""
     S = ird.SECTOR
 
     def name(text, folder=False):
@@ -47,8 +48,15 @@ def image(joliet):
     root, game, usrdir = 18, 19, 20
     sectors = {
         root: directory(root, root, [record(name('PS3_GAME', True), game, S, True)]),
-        game: directory(game, root, [record(name('PARAM.SFO'), 30, 100), record(name('USRDIR', True), usrdir, S, True)]),
-        usrdir: directory(usrdir, game, [record(name('w.000'), 31, 10), record(name('w.001'), 32, 10)]),
+        game: directory(
+            game, root, [record(name('PARAM.SFO'), 30, 100), record(name('USRDIR', True), usrdir, S, True)]
+        ),
+        usrdir: directory(
+            usrdir,
+            game,
+            [record(name('w.000'), 31, 10), record(name('w.001'), 32, 10)]
+            + [record(name(n), 33 + i, size) for i, (n, size) in enumerate(extra)],
+        ),
     }
     desc = bytearray(S)
     desc[0] = 2 if joliet else 1
@@ -140,6 +148,47 @@ class IrdTests(unittest.TestCase):
             header = query('disc')['header']
         self.assertEqual(header['missing_from_dump'], 0)
         self.assertIn('also absent from the disc', header['verdict'])
+
+    def test_sizes_case_on_an_iso_and_names_ending_in_a_dot(self):
+        fs = '{PPU[0x1000000] Thread (main_thread) [0x15f02090]} sys_fs: '
+
+        def opened(path, size):
+            return (
+                f"·W 0:00:02.000000 {fs}sys_fs_open(): fd=3, Regular file, '/dev_bdvd/PS3_GAME/{path}', Mode: 0x0, "
+                f'Flags: 0x0, Pos/Size: 0/{size} (0x0/{size:#x}), Read/Written: 0/0 (0x0/0x0)'
+            )
+
+        miss = '/dev_bdvd/PS3_GAME/usrdir/w.001'
+        log = self.path / 'iso.txt'
+        log.write_text(
+            '\n'.join(
+                [
+                    '·! 0:00:00.400000 SYS: Serial: BLUS00001',
+                    '·! 0:00:00.400001 SYS: Booting application from command line: C:\\games\\Some Game.iso',
+                    opened('USRDIR/w.000', 10),
+                    opened('PARAM.SFO', 50),
+                    opened('USRDIR/noext', 7),
+                    f"·E 0:00:03.000000 {fs}'sys_fs_stat' failed with 0x80010006 : CELL_ENOENT, “{miss}” [1]",
+                ]
+            ),
+            encoding='utf-8',
+        )
+        query('log', 'index', str(log))
+        # The Joliet name keeps the dot of a name without an extension, as on Saints Row 2's disc.
+        with self.fake({'01.00': ird_file(image(True, extra=[('noext.', 7)]))}):
+            out = query('disc')
+        header = out['header']
+        self.assertEqual((header['opened'], header['size_same'], header['size_differs']), (3, 2, 1))
+        differs = [r for r in out['results'] if r['type'] == 'size-differs']
+        self.assertEqual(
+            [(r['path'], r['size_in_dump'], r['size_on_disc'], r['line']) for r in differs],
+            [('/dev_bdvd/PS3_GAME/PARAM.SFO', 50, [100], 4)],
+        )
+        self.assertIn('is 50 bytes here, 100 bytes on the disc [line 4]', header['verdict'])
+        self.assertIn('was cut short, padded or replaced', header['verdict'])
+        # From an ISO, RPCS3 matches names by their exact case: usrdir/w.001 against USRDIR/w.001 is no missing file.
+        self.assertEqual((header['missing_from_dump'], header['case_only']), (0, 1))
+        self.assertIn('(the disc has PS3_GAME/USRDIR/w.001) [line 6]', header['case_note'])
 
     def test_a_damaged_ird_and_no_ird_and_offline(self):
         broken = bytearray(ird_file(image(True)))

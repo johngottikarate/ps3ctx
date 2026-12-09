@@ -45,7 +45,8 @@ corrupted cache or save, a screen recorder's hook in the crash, RPCS3 in a probl
 and install= says whether RPCS3's folder is a problem.
 - "Is the dump complete?": disc_files checks every disc path the game could not find against the disc's own \
 file list (its IRD file): a file the disc has but the dump lacks is an incomplete dump; one the disc lacks too is \
-the game probing for an optional file. It needs network use on.
+the game probing for an optional file. It also compares the size of every disc file the game opened with the \
+disc's: a file cut short reads with no error in the log and fails the game later. It needs network use on.
 - "What is this address?": at or fn (functions, imports and strings are named where the image knows them).
 - Network: net_summary, net_changes, and timeline (it joins the capture to the log on one clock).
 - "Is it a known bug?" comes last. Find the cause from the log's own evidence first (fatal=, the missing files, \
@@ -314,7 +315,9 @@ TOOLS = [
         'For a disc game (serial starting with B or M): every disc path (/dev_bdvd/) the game failed to find in the '
         'log, checked against the disc\'s own file list from its IRD file in the public IRD database. A path the disc '
         'has but the dump lacks means an incomplete or damaged dump; a path the disc does not have either is the game '
-        'looking for an optional file. It sends only the serial (it reads the database\'s list and downloads that '
+        'looking for an optional file. It also compares the size RPCS3 logged for every disc file the game opened '
+        'with that file\'s size on the disc: a different size means the file was cut short, padded or replaced. '
+        'It sends only the serial (it reads the database\'s list and downloads that '
         'disc\'s IRD) and needs network use on (PS3CTX_ONLINE=1); off, it says "skipped: needs --online".',
         {'log_sha1': WINDOW['log_sha1']},
         lambda a: ['disc', *window_args(a, ('log_sha1',))],

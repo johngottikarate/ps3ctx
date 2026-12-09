@@ -17,6 +17,7 @@
     "ac4_0530": {"name": "armoredcore4-missingfile-20261208-0530.log", "sha1": "9bb634345f5ff8e102b99fd5f6687a15cef02cb7"},
     "kex_menu": {"name": "blitz-kernel-explorer-menu-20261208.log", "sha1": "05e9193f12bcbff2a0c57bb80248a02eac73ab97"},
     "kex_frozen": {"name": "blitz-kernel-explorer-frozen-spu1300-20261208.log", "sha1": "dafb3e68da8c548e99744ec15ba05cfa8150272f"},
+    "ac4_truncated": {"name": "armoredcore4-truncated-app001-20261208.log", "sha1": "0dd46b5cfa1547830e136bb5e626ce22baf9ff2f"},
     "drain_0646": {"name": "freeze-20261206-0646-racefix.log", "sha1": "499d191d0b3eafef1ffbf4933e2c782bbdde481a"},
     "watchdog_0330": {"name": "freeze-watchdogoff-20261206-0330.log", "sha1": "a7f3c628f11652cf20440fbb2ab87091e8942ea8"},
     "join_freeze": {"name": "join-freeze-20261206-210519.log", "sha1": "50d32376326b35c39facac37dc1d06adbd8c3cd8"},
@@ -489,6 +490,27 @@
         {"row": {"thread": "spu 0 c2", "call": "Last func sys_interrupt_thread_eoi (45.4 s)"}}]},
       {"run": ["timeline", "--type", "spu-stop"], "expect": [
         {"row": {"type": "spu-stop", "line": 28335, "summary": {"has": "0x1300 at 0xaba4"}}}]}]},
+    {"id": "P2.37", "title": "a disc file cut short: Armored Core 4 with bind/app.001 at half its size reads it without an error and crashes 0.7 s later; disc compares every opened disc file's size with the disc's and names it, the summary points there, and healthy dumps (case 8's other files, Saints Row 2, Split/Second) match, with Split/Second's ISO look-up that differs only in case not called missing (needs the network)", "steps": [
+      {"run": ["log", "index", "{ac4_truncated}"]},
+      {"run": ["log", "summary"], "offline": true, "expect": [
+        {"header": {"known_issues": {"has": "The fatal error has no place in RPCS3's own code and the log shows no other cause. A damaged dump can end this way with no error before it: a disc file cut short reads normally, and the game fails only when it uses the missing data. disc_files (CLI `disc`) compares the size of every disc file the game opened with the disc's; it needs network use for the disc check (PS3CTX_ONLINE=disc), which is off here."}}}]},
+      {"run": ["disc"], "online": "disc", "expect": [
+        {"header": {"opened": 8, "size_same": 7, "size_differs": 1, "missing_from_dump": 0,
+          "verdict": {"has": "/dev_bdvd/PS3_GAME/USRDIR/bind/app.001 is 1,317,219 bytes here, 2,634,439 bytes on the disc [line 19157]. A disc file's size is fixed, so that file was cut short, padded or replaced"}}},
+        {"row": {"type": "size-differs", "path": "/dev_bdvd/PS3_GAME/USRDIR/bind/app.001", "size_in_dump": 1317219, "size_on_disc": [2634439], "line": 19157}}]},
+      {"run": ["log", "index", "{ac4_0530}"]},
+      {"run": ["disc"], "online": "disc", "expect": [
+        {"header": {"opened": 73, "size_same": 73, "size_differs": 0, "missing_from_dump": 1, "verdict": {"has": "The 73 disc file(s) the game opened have the disc's size."}}}]},
+      {"run": ["log", "summary"], "offline": true, "expect": [
+        {"header": {"known_issues": {"lacks": "A damaged dump can end this way"}}}]},
+      {"run": ["log", "index", "{saints_1631}"]},
+      {"run": ["disc"], "online": "disc", "expect": [
+        {"header": {"opened": 39, "size_same": 39, "size_differs": 0, "verdict": {"has": "All 39 disc file(s) the game opened have the disc's size, so none was cut short"}}}]},
+      {"run": ["log", "index", "{split_1528}"]},
+      {"run": ["disc"], "online": "disc", "expect": [
+        {"header": {"failed_lookups": 10, "missing_from_dump": 0, "not_on_disc": 9, "case_only": 1, "size_same": 63, "size_differs": 0,
+          "case_note": {"has": "RPCS3 reads an ISO matching each name by its exact case"}, "verdict": {"has": "also absent from the disc"}}},
+        {"row": {"type": "case-only", "path": "/dev_bdvd/PS3_GAME/USRDIR/Deferred", "disc_name": "PS3_GAME/USRDIR/DEFERRED", "line": 23177}}]}]},
 
     {"id": "P3.1", "title": "stuck on the 6:35 p.m. dump: the cellAudio deadlock, joined to log and EBOOT", "steps": [
       {"run": ["index", "{eboot}"]},
@@ -668,6 +690,11 @@
     {"id": "P5.16", "title": "MCP: the frozen game's Kernel Explorer dump names the stopped SPU", "steps": [
       {"mcp": "case_open", "case": {"logs": ["{kex_frozen}"]}, "max_seconds": 60, "text": ["current log: blitz-kernel-explorer-frozen-spu1300-20261208.log"]},
       {"mcp": "kernel", "text": ["No thread waits on a lock another thread holds", "Stopped SPU threads: Raw 0x0000000 0x5[STOP|w] [line 28681]",
-        "timeline types [\"spu-stop\"]", "main_thread 0x1000000 SLEEP 0x224[w|s|mem] In func sys_timer_usleep (0 s)", "Zombie = exited"]}]}
+        "timeline types [\"spu-stop\"]", "main_thread 0x1000000 SLEEP 0x224[w|s|mem] In func sys_timer_usleep (0 s)", "Zombie = exited"]}]},
+    {"id": "P5.17", "title": "MCP: the cut-short disc file found from the tools alone (disc check on, lookup off)", "steps": [
+      {"mcp": "case_open", "case": {"logs": ["{ac4_truncated}"]}, "max_seconds": 60, "text": ["current log: armoredcore4-truncated-app001-20261208.log"]},
+      {"mcp": "log_summary", "online": "disc", "text": ["A damaged dump can end this way with no error before it", "compares the size of every disc file the game opened with the disc's; that check is on here"]},
+      {"mcp": "disc_files", "online": "disc", "text": ["8 disc file(s) opened, 7 with the disc's size, 1 with another",
+        "/dev_bdvd/PS3_GAME/USRDIR/bind/app.001 is 1,317,219 bytes here, 2,634,439 bytes on the disc [line 19157]", "The dump is incomplete or damaged"]}]}
   ]
 }

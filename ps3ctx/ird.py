@@ -28,6 +28,11 @@ TTL = 24 * 3600
 MAGIC = b'3IRD'
 SECTOR = 2048
 # A failed look-up of a disc path: the bot's rule, any error but CELL_EBUSY-like 0x8001002c (a busy file).
+# sys_fs_open(): fd=3, Regular file, '/dev_bdvd/PS3_GAME/USRDIR/bind/app.001', Mode: 0x0, Flags: 0x0,
+#   Pos/Size: 0/2.512MB (0x0/0x2832c7), Read/Written: 0/0 (0x0/0x0)
+DISC_OPEN = re.compile(
+    r"sys_fs_open\(\): fd=\d+, Regular file, '/dev_bdvd/([^']+)', .*?Pos/Size: [^(]*\(0x[0-9a-f]+/(0x[0-9a-f]+)\)"
+)
 DISC_MISS = re.compile(
     r"^'sys_fs_(stat|open|opendir)' failed with (0x[0-9a-fA-F]+)(?: : (\w+))?, [“\"](/dev_bdvd/[^”\"]+)[”\"]"
 )
@@ -106,6 +111,12 @@ def parse(data):
 def iso_files(image):
     """Every file and folder an ISO 9660 image's header lists, as paths without a leading slash. Joliet names are
     read when the image has them (long names), else the primary ones (version suffix ;1 dropped)."""
+    files, dirs, _ = iso_entries(image)
+    return files, dirs
+
+
+def iso_entries(image):
+    """iso_files with each file's size in bytes (a file over 4 GB has several records, whose sizes add up)."""
     primary = joliet = None
     sector = 16
     while (sector + 1) * SECTOR <= len(image):
@@ -126,10 +137,11 @@ def iso_files(image):
     wide = desc is joliet
 
     def name_of(raw):
-        name = raw.decode('utf-16-be' if wide else 'ascii', 'replace').split(';')[0]
-        return name if wide else name.rstrip('.')
+        # A name without an extension keeps its dot in the primary names and, on some discs, in the Joliet ones too
+        # (Saints Row 2: "bitmaps_ps3."); no PS3 game file ends in a dot.
+        return raw.decode('utf-16-be' if wide else 'ascii', 'replace').split(';')[0].rstrip('.')
 
-    files, dirs = set(), set()
+    files, dirs, sizes = set(), set(), {}
     root = desc[156:190]
     stack = [('', struct.unpack_from('<I', root, 2)[0], struct.unpack_from('<I', root, 10)[0])]
     seen = set()
@@ -158,7 +170,8 @@ def iso_files(image):
                 stack.append((child, struct.unpack_from('<I', record, 2)[0], struct.unpack_from('<I', record, 10)[0]))
             else:
                 files.add(child)
-    return files, dirs
+                sizes[child] = sizes.get(child, 0) + struct.unpack_from('<I', record, 10)[0]
+    return files, dirs, sizes
 
 
 def disc_misses(db):
@@ -176,6 +189,30 @@ def disc_misses(db):
     return found
 
 
+def booted_from_iso(db):
+    """Whether RPCS3 ran the game from an ISO image (it mounts the image as a virtual device), not a folder copy."""
+    return (
+        db.execute(
+            "SELECT 1 FROM raw WHERE instr(text, '/vfsv0_virtual_iso_overlay_fs_dev') > 0 "
+            "OR (text LIKE 'Booting application%' AND lower(text) LIKE '%.iso') LIMIT 1"
+        ).fetchone()
+        is not None
+    )
+
+
+def disc_opens(db):
+    """The disc files the game opened, with the size RPCS3 gave at the first open: path (without /dev_bdvd/) -> line,
+    size."""
+    found = {}
+    for line, text in db.execute(
+        "SELECT line, text FROM raw WHERE channel='sys_fs' AND text LIKE 'sys_fs_open(): fd=%' "
+        "AND instr(text, '/dev_bdvd/') > 0 ORDER BY line"
+    ):
+        if m := DISC_OPEN.search(text):
+            found.setdefault(m[1], {'line': line, 'size': int(m[2], 16)})
+    return found
+
+
 def disc_check(db, serial):
     """Compare the log's failed disc look-ups with the disc's own file list from its IRD files."""
     if not serial or serial[0] not in 'BM':
@@ -183,10 +220,24 @@ def disc_check(db, serial):
             f'{serial or "This game"} is not a disc game (disc serials start with B or M), so it has no IRD file.'
         )
     misses = disc_misses(db)
+    opens = disc_opens(db)
     entries = catalogue().get(serial.upper(), [])
     if not entries:
-        return {'serial': serial, 'irds': [], 'misses': misses, 'missing': [], 'absent_on_disc': sorted(misses)}
+        return {
+            'serial': serial,
+            'irds': [],
+            'misses': misses,
+            'missing': [],
+            'absent_on_disc': sorted(misses),
+            'opened': len(opens),
+            'size_same': 0,
+            'size_differs': [],
+            'case_only': [],
+            'iso': booted_from_iso(db),
+        }
     irds, files, dirs, versions = [], set(), set(), set()
+    exact = set()  # the disc's paths as the disc spells them
+    sizes = {}  # path -> the sizes it has in the disc versions read
     for entry in entries:
         # Several IRDs of one disc version list the same files: read one per version.
         version = entry.get('game-ver')
@@ -194,12 +245,15 @@ def disc_check(db, serial):
             continue
         try:
             ird = parse(ird_bytes(entry['link']))
-            disc_files, disc_dirs = iso_files(ird['header'])
+            disc_files, disc_dirs, disc_sizes = iso_entries(ird['header'])
         except (ValueError, OSError, EOFError, struct.error, zlib.error) as exc:
             irds.append({'link': entry['link'], 'error': str(exc)})
             continue
         versions.add(version)
+        exact |= set(disc_files) | set(disc_dirs)
         files |= {f.lower() for f in disc_files}
+        for f, size in disc_sizes.items():
+            sizes.setdefault(f.lower(), set()).add(size)
         dirs |= {d.lower() for d in disc_dirs}
         irds.append(
             {
@@ -210,10 +264,37 @@ def disc_check(db, serial):
                 'files': len(disc_files),
             }
         )
+    # RPCS3's ISO reader matches each name by its exact case (Loader/ISO.cpp, iso_archive::retrieve), a folder copy on
+    # Windows does not: from an ISO, a look-up that differs from the disc's name only in case fails for that reason.
+    iso = booted_from_iso(db)
+    on_disc = {p: p.lower() in files or p.lower() in dirs for p in misses}
+    case_only = [
+        dict(path='/dev_bdvd/' + p, disc_name=next(e for e in exact if e.lower() == p.lower()), **m)
+        for p, m in misses.items()
+        if iso and on_disc[p] and p not in exact
+    ]
     missing = [
         dict(path='/dev_bdvd/' + p, kind='folder' if p.lower() in dirs else 'file', **m)
         for p, m in misses.items()
-        if p.lower() in files or p.lower() in dirs
+        if on_disc[p] and not (iso and p not in exact)
     ]
     absent = sorted(p for p in misses if p.lower() not in files and p.lower() not in dirs)
-    return {'serial': serial, 'irds': irds, 'misses': misses, 'missing': missing, 'absent_on_disc': absent}
+    # A disc file's size is fixed: one that differs in the dump was cut short, padded or replaced.
+    differs = [
+        dict(path='/dev_bdvd/' + p, size_in_dump=o['size'], size_on_disc=sorted(sizes[p.lower()]), line=o['line'])
+        for p, o in opens.items()
+        if p.lower() in sizes and o['size'] not in sizes[p.lower()]
+    ]
+    same = sum(1 for p, o in opens.items() if o['size'] in sizes.get(p.lower(), ()))
+    return {
+        'serial': serial,
+        'irds': irds,
+        'misses': misses,
+        'missing': missing,
+        'absent_on_disc': absent,
+        'opened': len(opens),
+        'size_same': same,
+        'size_differs': differs,
+        'case_only': case_only,
+        'iso': iso,
+    }
