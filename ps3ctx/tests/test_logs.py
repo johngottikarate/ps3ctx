@@ -422,6 +422,77 @@ class LogTests(unittest.TestCase):
         query('log', 'index', str(empty))
         self.assertTrue(query('log', 'summary')['header']['ended'].startswith('no game was booted in this log'))
 
+    def test_thread_states_and_frames_before_each_stop(self):
+        """Portal 2 (RPCS3 issue 20048): thread states written with no fatal error, and two boots that each froze
+        before the player stopped them, against a third that was still moving."""
+        lines = ['Current Time: 2026-04-01T12:00:00']
+
+        def boot(start, counts, stop):
+            lines.append(f'·! 0:{start // 60:02d}:{start % 60:02d}.000000 SYS: Path: C:/games/Some Game/PS3_GAME/USRDIR/EBOOT.BIN')
+            total = 0
+            for i, count in enumerate(counts):
+                time = start + 10 * (i + 1)
+                total += count
+                lines.append(f'·! 0:{time // 60:02d}:{time % 60:02d}.000000 {{PPU Syscall Usage Thread}} PPU: Usage')
+                lines.append(f'  ⁂ sys_rsx_context_attribute [{total + 1000}]')
+            lines.append(f'·! 0:{stop // 60:02d}:{stop % 60:02d}.000000 SYS: Requesting game to exit...')
+            lines.append(f'·E 0:{stop // 60:02d}:{stop % 60:02d}.900000 SYS: The game did not react to the exit request in time. Terminating manually...')
+            lines.append(f'·! 0:{stop // 60:02d}:{stop % 60:02d}.950000 SYS: Stopping emulator...')
+
+        boot(0, [0, 300, 300, 300, 300, 40], 58)
+        lines += [
+            '·! 0:01:05.000000 {PPU[0x1000015] Thread (GlobPool0) [0x0003dfc4]} PPU: ',
+            '',
+            "PPU[0x1000000] main_thread's thread context:",
+            'PPU[0x1000000]; State: 00[]',
+            'CIA: 0x36bcc4',
+            'CTR: 0x1fc5c0',
+            'Call stack:',
+            '=========',
+            '0x0036bcc0 (0x0) called',
+            '> from 0x0036d0d8 (sp=0xd00fd780)',
+            '',
+            '[001fc5b8]  3e b0 c6 f7: addis      r21,-0x3909(r16)',
+            '[001fc5c0]  f8 21 ff c1: stdu       r1,-0x40(r1)',
+            '[001fc5c4]  7c 6c 42 e6: mftb       r3',
+            '[001fc5c8]  2c 03 00 00: cmpwi      cr0,r3,0',
+            '[001fc5cc]  41 82 ff f8: beq        cr0,0x1fc5c4 ',
+            '·! 0:01:05.100000 {PPU[0x1000015] Thread (GlobPool0) [0x0003dfc4]} sys_tty: back',
+        ]
+        boot(70, [0, 300, 300, 300, 300, 0], 128)
+        boot(140, [0, 300, 300, 300, 300, 290], 198)
+        log = self.path / 'portal.txt'
+        log.write_text('\n'.join(lines), encoding='utf-8')
+        query('log', 'index', str(log))
+        header = query('log', 'summary')['header']
+        self.assertIn(
+            '1) from 0:00.000 [line 2], the game: the player stopped the game from RPCS3 at 0:58.000', header['boots']
+        )
+        self.assertIn(
+            'Frames per 10 s fell to 40 in the interval up to the stop (ending 1:00.000), from about 300 before: the '
+            'picture had slowed or stopped before the stop; 2)',
+            header['boots'],
+        )
+        self.assertIn('Frames per 10 s fell to 0 in the interval up to the stop (ending 2:10.000)', header['boots'])
+        self.assertTrue(
+            header['ended'].endswith('Frames held at about 300 per 10 s up to the stop: the picture was moving'),
+            header['ended'],
+        )
+        self.assertTrue(
+            header['thread_states'].startswith(
+                'RPCS3 wrote thread states with no fatal error 1 time: 1:05.000 [line 18] (main_thread).'
+            ),
+            header['thread_states'],
+        )
+        self.assertNotIn('fatal', header)
+        context = query('timeline', '--type', 'context')['results'][0]['summary']
+        self.assertEqual(
+            context,
+            "main_thread's state at 1:05.000, written with no fatal error (where the thread was then, not a crash "
+            'state): 00[]; call stack 0x36bcc0 < 0x36d0d8; instructions RPCS3 printed from 0x1fc5c0 (its CTR): '
+            '0x1fc5c0 stdu r1,-0x40(r1) | 0x1fc5c4 mftb r3 | 0x1fc5c8 cmpwi cr0,r3,0 | 0x1fc5cc beq cr0,0x1fc5c4',
+        )
+
     def test_graphics_driver_lost_the_gpu(self):
         request = '·! 0:00:25.000000 SYS: Requesting game to exit...'
         quit = '·W 0:00:25.500000 {PPU[0x1000000] Thread (main_thread) [0x10]} sys_process: _sys_process_exit(status=0, arg2=0x0)'
@@ -1245,7 +1316,7 @@ class LogTests(unittest.TestCase):
         raw = {r['line']: r['summary'] for r in query('timeline', '--type', 'raw', '--full')['results']}
         self.assertEqual(
             raw[11],
-            '(thread-context dump for main_thread, no fatal error after it: lines 12–20; ps3ctx reads these only at one)',
+            '(thread-context dump for main_thread, with no fatal error: lines 12–20; timeline types ["context"] reads it)',
         )
         self.assertEqual(
             raw[22],
@@ -1275,6 +1346,13 @@ class LogTests(unittest.TestCase):
         self.assertEqual(
             rows,
             [
+                (
+                    'context',
+                    4,
+                    'main_thread',
+                    "main_thread's state at 0:04.000, written with no fatal error (where the thread was then, not a "
+                    'crash state): 0x4[w]; in sys_timer_usleep; call stack 0x815658 < 0x821af0',
+                ),
                 (
                     'context',
                     9,

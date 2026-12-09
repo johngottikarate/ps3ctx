@@ -1079,7 +1079,13 @@ def fatal_errors(db, facts=None):
             'the last game files the game opened before the first fatal error, the latest first (what it was loading when '
             'it failed; the log does not say which one, if any, the failing code read): ' + facts['open_at_fatal']
         )
-    states = [r[0] for r in db.execute("SELECT DISTINCT thread FROM events WHERE type='context' ORDER BY gtime")]
+    states = [
+        r[0]
+        for r in db.execute(
+            "SELECT DISTINCT thread FROM events WHERE type='context' AND json_extract(fields,'$.fatal_line') IS NOT NULL "
+            'ORDER BY gtime'
+        )
+    ]
     if states:
         parts.append(
             'RPCS3 wrote the state of ' + ', '.join(states) + ' at the fatal error (timeline types ["context"])'

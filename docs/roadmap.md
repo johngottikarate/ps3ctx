@@ -14,7 +14,14 @@ notes: `docs/releases/`.
 
 Case 1's lookup-off rerun, the last of them, scored 9; what sent it to the raw dump is closed below. Next: an issue-search token (needs Jonny's OK, it changes the network behaviour), the live L1 check, and more negative controls and failure kinds. `kernel` has no real dump with a deadlock among the game's locks yet; when a game freezes that way, its Log All dump becomes a check.
 
-### Closed in this round (other players' logs, after 1.0)
+### Closed in this round (case 12, Portal 2 on macOS, run 32, 7/10, 5 raw reads)
+
+The first blind case from another player's machine (RPCS3 issue 20048: macOS, Apple M4 Pro, two boots that both froze while loading, no fatal error).
+
+- **Thread states written with no fatal error.** RPCS3 wrote 18 during the run; ps3ctx read them only at a fatal error and said so, which sent the session to the raw log five times for main_thread's state at the freeze. They are now `context` events marked as not a crash state, with the call stack and the instructions from the thread's CTR or CIA (main_thread's polling loop: `mftb`, compare, branch back), and `thread_states=` lists them (P2.44).
+- **A boot that froze before the player stopped it.** `boots=` said only that the game did not quit in time, which alone does not show a hang, so the session called boot 1 fine. Each stop now says whether the frames fell in the last interval before it (boot 1: to 65 per 10 s from about 299; boot 2: to 0) or held.
+
+### Closed before it (other players' logs, after 1.0)
 
 Every real log before this came from one Windows PC with one NVIDIA card on one RPCS3 build. 24 logs attached to 21 RPCS3 issues with a known outcome (builds 0.0.5 to 0.0.44; Windows, Linux on x86 and ARM, macOS on Apple silicon; NVIDIA, AMD, Intel, Apple and Mali GPUs) were read with `log summary` and compared with what each issue found. They stay in the lab, uncommitted; the shapes they showed are in one synthetic test.
 

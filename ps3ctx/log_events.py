@@ -44,6 +44,7 @@ NET_RETRIES = 2  # network-start dialogs with the network off that make a note: 
 # RPCS3 could not boot the game: from the command line ("Booting '<path>' with cli argument failed: reason: X")
 # or from its game list ("Boot failed: reason: X, path: <path>"). Only the reason is kept, never the path.
 BOOTS_SHOWN = 6  # boots listed one by one in boots=; past that, the first ones and the last
+STATES_SHOWN = 6  # thread-state dumps listed in thread_states=
 BOOT_FAILED = re.compile(r"^(?:Booting '.*' with cli argument failed|Boot failed): reason: (.+?)(?:, path: .*)?$")
 PPU_LOADED = re.compile(r'^LLVM: Loaded module')  # a PPU code module taken from RPCS3's cache, not compiled
 # RPCS3's compiler worker pools (PPUW.1.3, SPUW.4, RSX.W11, and SPU Worker 2, which precompiles SPU code): they
@@ -297,6 +298,7 @@ class Detector:
         # RPCS3 logs every boot until it is closed: each earlier boot as (its SYS: Path row, the path, its ending).
         self.boots = []
         self.device_lost = []  # each row where the graphics driver lost the GPU (VK_ERROR_DEVICE_LOST)
+        self.states = []  # thread-context dumps written with no fatal error: (row before them, thread names)
         self.boot = (None, None)
         self.last_save_dir = None  # (row, dirName) of the latest cellSaveData call
         self.ram_high = False
@@ -621,7 +623,7 @@ class Detector:
             self.describe_block(start, row, block, fatal)
         if block and start.channel == 'SYS' and start.text.startswith(kernel.HEAD):
             self.kernel_dump(start, block)
-        if not fatal:
+        if not fatal and not any(CONTEXT_HEAD.match(line) for _, line in block):
             return
         sections, name = {}, None
         for n, line in block:
@@ -631,7 +633,9 @@ class Detector:
             elif name:
                 sections[name].append((n, line))
         for name, lines in sections.items():
-            self.context(start, row, name, lines)
+            self.context(start, row if fatal else None, name, lines)
+        if not fatal and sections:
+            self.states.append((start, [context_label(n) for n in sections]))
 
     def kernel_dump(self, start, block):
         """RPCS3's Kernel Explorer "Log All": the kernel's threads and sync objects, who holds and who waits."""
@@ -661,7 +665,7 @@ class Detector:
         if names and fatal:
             text = f'(thread-context dump for {who} at the fatal error: {span}; timeline types ["context"] reads it)'
         elif names:
-            text = f'(thread-context dump for {who}, no fatal error after it: {span}; ps3ctx reads these only at one)'
+            text = f'(thread-context dump for {who}, with no fatal error: {span}; timeline types ["context"] reads it)'
         elif any(s.strip() == 'Accumulated RPCS3 TTY:' for _, s in block):
             text = f"(RPCS3's copy of the game's TTY output: {span})"
         else:
@@ -677,13 +681,18 @@ class Detector:
         fifo = [s.removeprefix('FIFO: ') for s in text if s.startswith('FIFO: ')]
         commands = [(int(m[1], 16), m[2].strip()) for s in text if (m := FIFO_CMD.match(s))]
         label = context_label(name)
-        if label == fatal.thread:
+        if fatal is None:
+            parts = [
+                f"{label}'s state at {stamp(start.gtime)}, written with no fatal error (where the thread was then, "
+                f'not a crash state): {state}'
+            ]
+        elif label == fatal.thread:
             parts = [f"{label}'s state at its own fatal error: {state}"]
         else:
             parts = [f"{label}'s state when {fatal.thread} hit the fatal error: {state}"]
         if func:
             parts.append(f'in {func}')
-        if label != fatal.thread:
+        if fatal is not None and label != fatal.thread:
             # Only the thread that failed is tied to the error; the others are where they happened to be.
             parts.append(f'the log does not say what it waits on, so this alone does not tie it to {fatal.thread}')
         if stack:
@@ -705,7 +714,19 @@ class Detector:
                     texts.setdefault(m[3], []).append(m[1])
             elif m := DISASM.match(s):
                 code.append((int(m[1], 16), m[2], m[3]))
-        fault = FAULT.search(fatal.text) if label == fatal.thread else None
+        if fatal is None and code:
+            # Where the thread was: RPCS3 prints the code around the CTR or the CIA (a polling loop reads as one).
+            marks = {m[1]: int(m[2], 16) for s in text if (m := re.match(r'^(CIA|CTR): (0x[0-9a-fA-F]+)$', s.strip()))}
+            anchor = next(
+                (marks[k] for k in ('CTR', 'CIA') if k in marks and code[0][0] <= marks[k] <= code[-1][0]), code[0][0]
+            )
+            near = [c for c in code if c[0] >= anchor][:8]
+            named = next((k for k in ('CTR', 'CIA') if marks.get(k) == anchor), None)
+            parts.append(
+                f'instructions RPCS3 printed from {anchor:#x}' + (f' (its {named})' if named else '') + ': '
+                + ' | '.join(f'{a:#x} {op} {operands}'.rstrip() for a, op, operands in near)
+            )
+        fault = FAULT.search(fatal.text) if fatal is not None and label == fatal.thread else None
         if fault and code:
             target = int(fault[2], 16)
             for address, op, operands in code:
@@ -734,7 +755,7 @@ class Detector:
                     f'an address as low as {target:#x} is never mapped: the game read through a value that was '
                     'not a valid pointer (null, unset or overwritten), plus an offset'
                 )
-        if label == fatal.thread and texts:
+        if fatal is not None and label == fatal.thread and texts:
             parts.append(
                 'registers pointing at text: '
                 + ', '.join(f'{"/".join(regs)} -> "{t[:60]}"' for t, regs in list(texts.items())[:4])
@@ -752,7 +773,7 @@ class Detector:
             stack=[hex(a) for a in stack],
             fifo=fifo,
             commands=[f'[{a:08x}] {c}' for a, c in last],
-            fatal_line=fatal.line,
+            fatal_line=fatal.line if fatal is not None else None,
             registers={k: hex(v) for k, v in registers.items()},
             code=[f'[{a:08x}] {op} {operands}'.rstrip() for a, op, operands in code],
             fault_candidates=candidates,
@@ -1180,6 +1201,7 @@ class Detector:
             what = "RPCS3's own firmware folder (dev_flash), not the game" if firmware(path) else 'the game'
             start = f'{stamp(row.gtime)} [line {row.line}]' if row is not None else 'the log start'
             text = self.ending_text(ending, last, final=(n == len(boots)))
+            text += self.frames_before_stop(row.gtime if row is not None else 0, ending)
             parts.append(f'{n}) from {start}, {what}: {text}')
         shown = parts if len(parts) <= BOOTS_SHOWN else parts[: BOOTS_SHOWN - 1] + [f'… {len(parts) - BOOTS_SHOWN + 1} more'] + parts[-1:]
         self.facts['boots'] = (
@@ -1188,9 +1210,36 @@ class Detector:
             'is in): ' + '; '.join(shown)
         )
         n = boots.index(final) + 1
-        self.facts['ended'] = f'in boot {n} of {len(boots)} (boots=), the last of the game: ' + self.ending_text(
-            final[2], last, final=(n == len(boots))
+        self.facts['ended'] = (
+            f'in boot {n} of {len(boots)} (boots=), the last of the game: '
+            + self.ending_text(final[2], last, final=(n == len(boots)))
+            + self.frames_before_stop(final[0].gtime if final[0] is not None else 0, final[2])
         )
+
+    def frames_before_stop(self, since, ending):
+        """Whether the picture was still moving when the player or RPCS3 stopped a boot: the frames in the counter's
+        last interval up to the stop against the boot's earlier ones. Only when the counter counts frames."""
+        stop = ending['request'] or ending['stopping']
+        if stop is None or self.facts.get('frames'):
+            return ''
+        rows = self.db.execute(
+            "SELECT gtime,json_extract(fields,'$.per_10s') FROM events WHERE type='rate' AND gtime>? AND gtime<=? "
+            "AND json_extract(fields,'$.per_10s') IS NOT NULL ORDER BY gtime",
+            (since, stop.gtime + 10),
+        ).fetchall()
+        rows = [r for r in rows if r[0] > stop.gtime - 10] and rows
+        if len(rows) < 4:
+            return ''
+        before = median(v for _, v in rows[:-1])
+        end_at, at_stop = rows[-1]
+        if before < FRAME_TRUST:
+            return ''
+        if at_stop < before / 2:
+            return (
+                f'. Frames per 10 s fell to {at_stop:g} in the interval up to the stop (ending {stamp(end_at)}), from '
+                f'about {before:g} before: the picture had slowed or stopped before the stop'
+            )
+        return f'. Frames held at about {before:g} per 10 s up to the stop: the picture was moving'
 
     def gpu_lost(self):
         """The graphics driver losing the GPU: RPCS3 stops on it (a fatal error) or, in newer builds, replaces its renderer
@@ -1218,6 +1267,20 @@ class Detector:
             'picture freezing or going black, often while the sound goes on. A device loss comes from what RPCS3 asked '
             'the GPU to do, from the driver, or from the GPU itself (an overclock, heat); one at the same point of one '
             'game is usually RPCS3 or the driver, so a newer RPCS3 build and driver, and the issue tracker, come next'
+        )
+
+    def thread_states(self):
+        """Thread states RPCS3 wrote with no fatal error: where each thread was then (a polling loop, a wait)."""
+        if not self.states:
+            return
+        shown = [f'{stamp(row.gtime)} [line {row.line}] ({", ".join(names)})' for row, names in self.states[:STATES_SHOWN]]
+        more = len(self.states) - STATES_SHOWN
+        self.facts['thread_states'] = (
+            f'RPCS3 wrote thread states with no fatal error {len(self.states)} time{"s" if len(self.states) > 1 else ""}: '
+            + '; '.join(shown)
+            + (f'; and {more} more' if more > 0 else '')
+            + '. Each gives where those threads were then, their call stack and the instructions around them '
+            '(timeline types ["context"]); none is a crash state'
         )
 
     def ending_text(self, e, last, final=True):
@@ -1647,6 +1710,7 @@ class Detector:
         self.missing_parts()
         self.network_off()
         self.gpu_lost()
+        self.thread_states()
         for note, (row, count, text, kind) in self.notes.items():
             self.emit('note', row, f'{kind}: {text}' + (f' (x{count})' if count > 1 else ''), id=note, cause=kind, count=count)
         if self.notes:
