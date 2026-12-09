@@ -19,13 +19,20 @@ jobs:
             python: '3.13'
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - name: Install
         run: python -m pip install .
       - name: Unit tests
-        run: python -m unittest discover -s ps3ctx/tests
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m unittest discover -s ps3ctx/tests 2>&1 | tee unittest.txt
+      - name: Failures as annotations
+        if: failure()
+        shell: bash
+        run: python .github/annotate.py unittest.txt
       - name: Installed command
         run: ps3ctx online
